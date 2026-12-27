@@ -11,6 +11,16 @@
 namespace esphome {
 namespace tublemetry_display {
 
+/// The panel's buttons, by what they do. Which pin each one is on depends on the
+/// panel and is decided once, in panel_layout.py.
+enum class PanelButton : uint8_t {
+  TEMP_UP = 0,  // two-Temp-button panels
+  TEMP_DOWN,    // two-Temp-button panels
+  TEMP,         // single-Temp-button panels
+  LIGHT,
+  JETS,
+};
+
 /// State machine phases for button injection sequence.
 enum class InjectorPhase : uint8_t {
   IDLE = 0,       // No sequence in progress
@@ -21,6 +31,7 @@ enum class InjectorPhase : uint8_t {
   COOLDOWN,       // Brief pause after sequence before accepting new requests
   TEST_PRESS,     // Single raw press for hardware testing (bypasses sequence)
   REFRESHING,     // Net-zero two-press sequence (down then up) to force setpoint flash
+  BUTTON_PRESS,   // Single Light or Jets press
 };
 
 /// Result of the last completed sequence.
@@ -49,6 +60,10 @@ class ButtonInjector {
   // --- Configuration (called from codegen) ---
   void set_temp_up_pin(GPIOPin *pin) { this->temp_up_pin_ = pin; }
   void set_temp_down_pin(GPIOPin *pin) { this->temp_down_pin_ = pin; }
+
+  void set_temp_pin(GPIOPin *pin) { this->temp_pin_ = pin; }
+  void set_light_pin(GPIOPin *pin) { this->light_pin_ = pin; }
+  void set_jets_pin(GPIOPin *pin) { this->jets_pin_ = pin; }
 
   /// Press duration in milliseconds (how long the relay closes).
   void set_press_duration_ms(uint32_t ms) { this->press_duration_ms_ = ms; }
@@ -82,7 +97,14 @@ class ButtonInjector {
   bool request_temperature(float target);
 
   /// Fire a single raw button press for hardware validation. Only works when IDLE.
-  void press_once(bool temp_up);
+  void press_once(bool temp_up) { this->press_once(temp_up ? PanelButton::TEMP_UP : PanelButton::TEMP_DOWN); }
+
+  /// Press one named button once. Only works when IDLE.
+  ///
+  /// Temp followed by Light changes the heating mode, and Temp followed by Jets
+  /// opens filter programming. So Light and Jets are refused unless the panel is
+  /// quiet (see panel_quiet_), whoever pressed Temp.
+  void press_once(PanelButton button);
 
   /// Fire a net-zero two-press sequence (down then up) to force the display to flash
   /// the current setpoint. Rejected if busy or not configured. Does NOT modify
@@ -109,6 +131,10 @@ class ButtonInjector {
   /// last press, that means someone else is using the panel, so nothing we
   /// remember about the setpoint can be relied on.
   void note_blank();
+
+  /// Tell the injector a readable frame arrived. Call before anything else that
+  /// frame feeds.
+  void note_display();
 
   /// Tell the injector a set-mode number was replaced by another number with no
   /// blank between them, so it was never confirmed. After one of our sequences
@@ -140,7 +166,14 @@ class ButtonInjector {
   /// than this was not caused by us.
   static constexpr uint32_t OWN_FLASH_MS = 5000;
 
+  /// The setpoint blinks at least once a second while it flashes, so this long
+  /// without a blank or a Temp press means the flashing is over.
+  static constexpr uint32_t PANEL_QUIET_MS = 3000;
+  /// Longer than this without a frame and a blank could have been missed.
+  static constexpr uint32_t DISPLAY_GAP_MS = 500;
+
   // --- String helpers ---
+  static const char *button_to_string(PanelButton button);
   static const char *phase_to_string(InjectorPhase phase);
   static const char *result_to_string(InjectorResult result);
 
@@ -148,6 +181,9 @@ class ButtonInjector {
   // GPIO pins (nullptr = not configured = read-only mode)
   GPIOPin *temp_up_pin_{nullptr};
   GPIOPin *temp_down_pin_{nullptr};
+  GPIOPin *temp_pin_{nullptr};
+  GPIOPin *light_pin_{nullptr};
+  GPIOPin *jets_pin_{nullptr};
 
   // Timing configuration (defaults)
   uint32_t press_duration_ms_{200};
@@ -166,13 +202,16 @@ class ButtonInjector {
   uint8_t presses_total_{0};
   bool pin_active_{false};         // true = relay is currently closed (button pressed)
   bool adjusting_up_{true};        // direction for ADJUSTING phase
-  bool test_press_up_{false};      // direction for TEST_PRESS phase
+  PanelButton press_button_{PanelButton::TEMP_DOWN};  // button for TEST_PRESS and BUTTON_PRESS
   uint32_t phase_start_ms_{0};     // millis() when current phase began
   uint32_t last_action_ms_{0};     // millis() of last pin state change
   float last_display_temp_{NAN};   // last temperature fed from display stream
   float probed_setpoint_{NAN};     // setpoint captured during PROBING phase
   uint32_t probe_press_ms_{0};     // millis() of the PROBING press
-  uint32_t last_press_ms_{0};      // millis() of our last relay press, any phase
+  uint32_t last_press_ms_{0};      // millis() of our last Temp press, any phase
+  uint32_t last_aux_press_ms_{0};  // millis() of our last Light or Jets press
+  uint32_t last_frame_ms_{0};      // millis() of the last readable frame
+  uint32_t quiet_since_ms_{0};     // start of unbroken frames with no blank
   // The setpoint the injector itself last VERIFIED on the panel, and when it was
   // last confirmed. Only this may short-circuit a command. NAN = nothing trusted.
   float trusted_setpoint_{NAN};
@@ -215,8 +254,10 @@ class ButtonInjector {
   void loop_verifying_();
   void loop_retrying_();
   void loop_cooldown_();
-  void loop_test_press_();
+  void loop_button_press_();
   void loop_refreshing_();
+  GPIOPin *pin_for_(PanelButton button) const;
+  bool panel_quiet_() const;
   void press_pin_(GPIOPin *pin);
   void release_pin_(GPIOPin *pin);
   void release_all_pins_();

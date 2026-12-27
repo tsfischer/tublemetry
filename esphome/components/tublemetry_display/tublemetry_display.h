@@ -63,6 +63,11 @@ class TublemetryDisplay : public Component {
   void test_press_up() { if (this->injector_ != nullptr) this->injector_->press_once(true); }
   void test_press_down() { if (this->injector_ != nullptr) this->injector_->press_once(false); }
 
+  // One press of a named button. Light and Jets are refused near a Temp press.
+  void press_temp() { this->press_(PanelButton::TEMP); }
+  void press_light() { this->press_(PanelButton::LIGHT); }
+  void press_jets() { this->press_(PanelButton::JETS); }
+
   // Binary sensor setters (called from Python codegen)
   void set_heater_binary_sensor(binary_sensor::BinarySensor *s) { this->heater_binary_sensor_ = s; }
   void set_pump_binary_sensor(binary_sensor::BinarySensor *s) { this->pump_binary_sensor_ = s; }
@@ -131,6 +136,9 @@ class TublemetryDisplay : public Component {
   int8_t last_light_{-1};
 
   // Internal methods
+  void press_(PanelButton button) {
+    if (this->injector_ != nullptr) this->injector_->press_once(button);
+  }
   void process_frame_(uint32_t frame_bits);
   void classify_display_state_(const std::string &display_str);
   void publish_timestamp_();

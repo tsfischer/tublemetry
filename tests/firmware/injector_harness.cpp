@@ -11,6 +11,8 @@
 //   - set mode alternates blank / setpoint every ~0.5 s on a free-running
 //     clock (the first blank after a press was seen anywhere from 0.13 to 0.39 s)
 //   - set mode ends ~4.25 s after the last press
+//   - Light or Jets during set mode ends it and changes a mode (Balboa's guide);
+//     mode_changes counts those, and the firmware must never cause one
 //
 // Usage:
 //   injector_harness script        read commands from stdin (see run_script)
@@ -77,6 +79,7 @@ struct Panel {
   int pending{0};
   uint32_t pending_at{0};
   int presses{0}, lowest, highest;
+  int lights{0}, jets{0}, mode_changes{0};
   uint32_t blank_until{0}, silent_until{0};
   bool blanking{false}, silent{false};
   uint32_t visible_ms{100000};  // how long the current setpoint has been on the display
@@ -87,6 +90,14 @@ struct Panel {
     presses++;
     pending = dir;
     pending_at = g_now + reg_ms;
+  }
+  void other_button(int &count) {
+    count++;
+    if (set_mode || pending != 0) {
+      mode_changes++;
+      set_mode = false;
+      pending = 0;
+    }
   }
   void tick() {
     if (pending != 0 && static_cast<int32_t>(g_now - pending_at) >= 0) {
@@ -154,7 +165,7 @@ struct Panel {
 
 // The firmware side. Destroying and recreating it is a reboot.
 struct Firmware {
-  InternalGPIOPin up, down, clock_pin, data_pin;
+  InternalGPIOPin up, down, light, jets, clock_pin, data_pin;
   number::Number number;
   text_sensor::TextSensor phase, result;
   sensor::Sensor detected, water;
@@ -168,11 +179,19 @@ struct Firmware {
     down.on_write = [&panel](bool v) {
       if (v) panel.press(-1);
     };
+    light.on_write = [&panel](bool v) {
+      if (v) panel.other_button(panel.lights);
+    };
+    jets.on_write = [&panel](bool v) {
+      if (v) panel.other_button(panel.jets);
+    };
     number.state = NAN;
     detected.state = NAN;
     water.state = NAN;
     injector.set_temp_up_pin(&up);
     injector.set_temp_down_pin(&down);
+    injector.set_light_pin(&light);
+    injector.set_jets_pin(&jets);
     injector.set_injection_phase_sensor(&phase);
     injector.set_last_command_result_sensor(&result);
     injector.set_setpoint_number(&number);
@@ -249,6 +268,7 @@ static void report(Sim &s, uint32_t ms) {
   std::cout << "result=" << s.fw->result.state << " panel=" << s.panel.setpoint << " number=" << s.fw->number.state
             << " detected=" << s.fw->detected.state << " water=" << s.fw->water.state << " presses=" << s.panel.presses
             << " lowest=" << s.panel.lowest << " highest=" << s.panel.highest << " blanks=" << s.blanks
+            << " lights=" << s.panel.lights << " jets=" << s.panel.jets << " mode_changes=" << s.panel.mode_changes
             << " visible_ms=" << s.panel.visible_ms << " busy=" << s.fw->injector.is_busy() << " ms=" << ms << " phases=" << p.str() << "\n";
 }
 
@@ -306,6 +326,15 @@ static int run_script() {
       std::string dir;
       in >> dir;
       s->fw->injector.press_once(dir == "up");
+    } else if (op == "light") {
+      s->fw->display.press_light();
+    } else if (op == "jets") {
+      s->fw->display.press_jets();
+    } else if (op == "silent") {  // no frames for a while
+      uint32_t ms;
+      in >> ms;
+      s->panel.silent = true;
+      s->panel.silent_until = g_now + ms;
     } else if (op == "abort") {
       s->fw->injector.abort();
     } else if (op == "reboot") {

@@ -21,6 +21,7 @@ const char *ButtonInjector::phase_to_string(InjectorPhase phase) {
     case InjectorPhase::COOLDOWN:   return "cooldown";
     case InjectorPhase::TEST_PRESS: return "test_press";
     case InjectorPhase::REFRESHING: return "refreshing";
+    case InjectorPhase::BUTTON_PRESS: return "button_press";
     default:                        return "unknown";
   }
 }
@@ -37,20 +38,32 @@ const char *ButtonInjector::result_to_string(InjectorResult result) {
   }
 }
 
+const char *ButtonInjector::button_to_string(PanelButton button) {
+  switch (button) {
+    case PanelButton::TEMP_UP:   return "temp_up";
+    case PanelButton::TEMP_DOWN: return "temp_down";
+    case PanelButton::TEMP:      return "temp";
+    case PanelButton::LIGHT:     return "light";
+    case PanelButton::JETS:      return "jets";
+    default:                     return "unknown";
+  }
+}
+
 // --- Setup ---
 
 void ButtonInjector::setup() {
-  if (this->temp_up_pin_ == nullptr || this->temp_down_pin_ == nullptr) {
-    ESP_LOGW(TAG, "Button injection pins not configured — read-only mode");
-    return;
+  // Ensure relays start open (pins LOW = relay off for AQY212EH)
+  for (GPIOPin *pin : {this->temp_up_pin_, this->temp_down_pin_, this->temp_pin_, this->light_pin_, this->jets_pin_}) {
+    if (pin != nullptr) {
+      pin->setup();
+      pin->digital_write(false);
+    }
   }
 
-  this->temp_up_pin_->setup();
-  this->temp_down_pin_->setup();
-
-  // Ensure relays start open (pins LOW = relay off for AQY212EH)
-  this->temp_up_pin_->digital_write(false);
-  this->temp_down_pin_->digital_write(false);
+  if (!this->is_configured()) {
+    ESP_LOGW(TAG, "Temp button pins not configured — setpoint is read-only");
+    return;
+  }
 
   ESP_LOGI(TAG, "Button injection ready — pins configured");
   ESP_LOGI(TAG, "Timing: press=%dms, gap=%dms, verify_timeout=%dms, cooldown=%dms",
@@ -115,22 +128,32 @@ bool ButtonInjector::request_temperature(float target) {
   return true;
 }
 
-// --- Single test press ---
+// --- Single press ---
 
-void ButtonInjector::press_once(bool temp_up) {
-  if (!this->is_configured()) {
-    ESP_LOGW(TAG, "Cannot test press — pins not configured");
+void ButtonInjector::press_once(PanelButton button) {
+  const char *name = button_to_string(button);
+  if (this->pin_for_(button) == nullptr) {
+    ESP_LOGW(TAG, "Cannot press %s — this panel has no pin for it", name);
     return;
   }
   if (this->is_busy()) {
-    ESP_LOGW(TAG, "Cannot test press — sequence in progress (phase: %s)",
-             phase_to_string(this->phase_));
+    ESP_LOGW(TAG, "Cannot press %s — sequence in progress (phase: %s)", name, phase_to_string(this->phase_));
     return;
   }
-  this->test_press_up_ = temp_up;
-  this->forget_setpoint_();  // test press changes real setpoint — probe on next sequence
-  ESP_LOGI(TAG, "Test press: %s (setpoint cache cleared)", temp_up ? "temp_up" : "temp_down");
-  this->transition_to_(InjectorPhase::TEST_PRESS);
+  const bool aux = button == PanelButton::LIGHT || button == PanelButton::JETS;
+  if (aux && !this->panel_quiet_()) {
+    ESP_LOGW(TAG, "Cannot press %s — Temp was just used, or the display is not readable", name);
+    return;
+  }
+  this->press_button_ = button;
+  if (aux) {
+    ESP_LOGI(TAG, "Pressing %s", name);
+    this->transition_to_(InjectorPhase::BUTTON_PRESS);
+  } else {
+    this->forget_setpoint_();  // test press changes real setpoint — probe on next sequence
+    ESP_LOGI(TAG, "Test press: %s (setpoint cache cleared)", name);
+    this->transition_to_(InjectorPhase::TEST_PRESS);
+  }
 }
 
 // --- Refresh (net-zero keepalive) ---
@@ -205,7 +228,8 @@ void ButtonInjector::loop() {
       this->loop_cooldown_();
       break;
     case InjectorPhase::TEST_PRESS:
-      this->loop_test_press_();
+    case InjectorPhase::BUTTON_PRESS:
+      this->loop_button_press_();
       break;
     case InjectorPhase::REFRESHING:
       this->loop_refreshing_();
@@ -365,20 +389,26 @@ void ButtonInjector::loop_cooldown_() {
   }
 }
 
-void ButtonInjector::loop_test_press_() {
+void ButtonInjector::loop_button_press_() {
   uint32_t now = millis();
   uint32_t elapsed = now - this->last_action_ms_;
-  GPIOPin *pin = this->test_press_up_ ? this->temp_up_pin_ : this->temp_down_pin_;
+  GPIOPin *pin = this->pin_for_(this->press_button_);
 
   if (this->pin_active_) {
     if (elapsed >= this->press_duration_ms_) {
       this->release_pin_(pin);
       this->pin_active_ = false;
-      ESP_LOGI(TAG, "Test press complete (%s)", this->test_press_up_ ? "up" : "down");
+      ESP_LOGI(TAG, "Press complete (%s)", button_to_string(this->press_button_));
       this->transition_to_(InjectorPhase::COOLDOWN);
     }
   } else {
     if (elapsed >= this->inter_press_delay_ms_) {
+      // Someone may have pressed Temp on the panel since the press was accepted
+      if (this->phase_ == InjectorPhase::BUTTON_PRESS && !this->panel_quiet_()) {
+        ESP_LOGW(TAG, "Dropped %s press — the panel is in use", button_to_string(this->press_button_));
+        this->transition_to_(InjectorPhase::COOLDOWN);
+        return;
+      }
       this->press_pin_(pin);
       this->pin_active_ = true;
       this->last_action_ms_ = now;
@@ -488,7 +518,7 @@ void ButtonInjector::feed_confirmed_setpoint(float temp, uint32_t seen_ms) {
 
 void ButtonInjector::set_known_setpoint(float sp) {
   const bool ours = this->phase_ != InjectorPhase::IDLE && this->phase_ != InjectorPhase::COOLDOWN &&
-                    this->phase_ != InjectorPhase::TEST_PRESS;
+                    this->phase_ != InjectorPhase::TEST_PRESS && this->phase_ != InjectorPhase::BUTTON_PRESS;
   if (ours) {
     this->known_setpoint_ = sp;
   } else if (sp != this->known_setpoint_) {
@@ -496,7 +526,22 @@ void ButtonInjector::set_known_setpoint(float sp) {
   }
 }
 
+void ButtonInjector::note_display() {
+  const uint32_t now = millis();
+  if (now - this->last_frame_ms_ > DISPLAY_GAP_MS) {
+    this->quiet_since_ms_ = now;
+  }
+  this->last_frame_ms_ = now;
+}
+
+bool ButtonInjector::panel_quiet_() const {
+  const uint32_t now = millis();
+  return now - this->last_frame_ms_ <= DISPLAY_GAP_MS && now - this->quiet_since_ms_ >= PANEL_QUIET_MS &&
+         now - this->last_press_ms_ >= PANEL_QUIET_MS;
+}
+
 void ButtonInjector::note_blank() {
+  this->quiet_since_ms_ = millis();
   if (this->phase_ == InjectorPhase::IDLE && millis() - this->last_press_ms_ > OWN_FLASH_MS) {
     this->forget_setpoint_();
   }
@@ -544,10 +589,22 @@ void ButtonInjector::transition_to_(InjectorPhase new_phase) {
   this->publish_state_();
 }
 
+GPIOPin *ButtonInjector::pin_for_(PanelButton button) const {
+  switch (button) {
+    case PanelButton::TEMP_UP:   return this->temp_up_pin_;
+    case PanelButton::TEMP_DOWN: return this->temp_down_pin_;
+    case PanelButton::TEMP:      return this->temp_pin_;
+    case PanelButton::LIGHT:     return this->light_pin_;
+    case PanelButton::JETS:      return this->jets_pin_;
+    default:                     return nullptr;
+  }
+}
+
 void ButtonInjector::press_pin_(GPIOPin *pin) {
   if (pin != nullptr) {
     pin->digital_write(true);
-    this->last_press_ms_ = millis();
+    const bool aux = pin == this->light_pin_ || pin == this->jets_pin_;
+    (aux ? this->last_aux_press_ms_ : this->last_press_ms_) = millis();
   }
 }
 
@@ -560,13 +617,16 @@ void ButtonInjector::release_pin_(GPIOPin *pin) {
 void ButtonInjector::release_all_pins_() {
   this->release_pin_(this->temp_up_pin_);
   this->release_pin_(this->temp_down_pin_);
+  this->release_pin_(this->temp_pin_);
+  this->release_pin_(this->light_pin_);
+  this->release_pin_(this->jets_pin_);
   this->pin_active_ = false;
 }
 
 void ButtonInjector::publish_state_() {
   if (this->injection_state_sensor_ != nullptr) {
     std::string state = phase_to_string(this->phase_);
-    if (this->phase_ != InjectorPhase::IDLE && this->target_temp_ > 0) {
+    if (this->phase_ != InjectorPhase::IDLE && this->phase_ != InjectorPhase::BUTTON_PRESS && this->target_temp_ > 0) {
       char buf[32];
       snprintf(buf, sizeof(buf), "%s:%.0f", state.c_str(), this->target_temp_);
       state = std::string(buf);

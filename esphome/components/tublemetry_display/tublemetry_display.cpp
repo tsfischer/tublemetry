@@ -267,6 +267,10 @@ void TublemetryDisplay::process_frame_(uint32_t frame_bits) {
 /// user holds a button. We detect this pattern and route setpoint flashes to
 /// detected_setpoint_sensor_ rather than temperature_sensor_.
 void TublemetryDisplay::classify_display_state_(const std::string &display_str) {
+  if (this->injector_ != nullptr) {
+    this->injector_->note_display();
+  }
+
   std::string stripped;
   for (char c : display_str) {
     if (c != ' ')
