@@ -1,0 +1,235 @@
+# Tublemetry for a panel with ONE Temp button. See docs/PANEL-VARIANTS.md first.
+#
+# Same as tublemetry.yaml except for the buttons. There are no "Relay Hold"
+# switches here: they drive a pin directly, past the checks that keep Light and
+# Jets away from Temp.
+#
+# Tested against a simulated panel only, not yet on a spa.
+
+esphome:
+  name: tublemetry
+  friendly_name: "Tublemetry"
+  on_boot:
+    priority: 600
+    then:
+      - logger.log: "Tublemetry booted"
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+wifi:
+  # Both spellings of the IoT SSID: "iota " (trailing space, until 2026-12-10)
+  # and "iota" (after the rename). ESPHome scans and joins whichever is present,
+  # so the rename needs no reflash. Drop wifi_ssid once nothing uses the old name.
+  networks:
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+    - ssid: !secret wifi_ssid_new
+      password: !secret wifi_password
+  power_save_mode: LIGHT
+  # Auto-reboot if WiFi stays disconnected for 10 minutes
+  reboot_timeout: 10min
+  ap:
+    ssid: "Tublemetry Fallback"
+    password: !secret ota_password
+  on_connect:
+    - logger.log: "WiFi connected"
+  on_disconnect:
+    - logger.log:
+        level: WARN
+        format: "WiFi disconnected"
+
+captive_portal:
+
+logger:
+  level: INFO
+
+api:
+  encryption:
+    key: !secret api_key
+  # Reboot if HA doesn't connect for 15 minutes (catches ghost connectivity)
+  reboot_timeout: 15min
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# Safe mode: after 10 consecutive boot failures, enter minimal WiFi+OTA mode
+# A boot that survives 30s counts as successful
+safe_mode:
+  num_attempts: 10
+  boot_is_good_after: 30s
+  on_safe_mode:
+    - logger.log:
+        level: ERROR
+        format: "SAFE MODE ACTIVE — OTA recovery only"
+
+# --- Buttons (remote management + hardware test) ---
+button:
+  - platform: restart
+    name: "Hot Tub Restart"
+    entity_category: "diagnostic"
+  - platform: safe_mode
+    name: "Hot Tub Safe Mode"
+    entity_category: "diagnostic"
+  # Refused while the setpoint may be flashing: Temp followed by Light or Jets
+  # changes a mode on the spa.
+  - platform: template
+    name: "Hot Tub Light Button"
+    icon: "mdi:lightbulb"
+    on_press:
+      - lambda: id(hot_tub_display).press_light();
+  - platform: template
+    name: "Hot Tub Jets Button"
+    icon: "mdi:turbine"
+    on_press:
+      - lambda: id(hot_tub_display).press_jets();
+  - platform: template
+    name: "Hot Tub Temp (Test)"
+    entity_category: "diagnostic"
+    on_press:
+      - lambda: id(hot_tub_display).press_temp();
+
+# --- Binary Sensors ---
+binary_sensor:
+  - platform: status
+    name: "Hot Tub API Status"
+  - platform: tublemetry_display
+    tublemetry_id: hot_tub_display
+    heater:
+      name: "Hot Tub Heater"
+    pump:
+      name: "Hot Tub Pump"
+    light:
+      name: "Hot Tub Light"
+
+# --- Numeric Sensors ---
+sensor:
+  - platform: wifi_signal
+    name: "Hot Tub WiFi Signal"
+    update_interval: 60s
+    entity_category: "diagnostic"
+  - platform: uptime
+    name: "Hot Tub Uptime"
+    entity_category: "diagnostic"
+  - platform: tublemetry_display
+    tublemetry_id: hot_tub_display
+    decode_confidence:
+      name: "Hot Tub Decode Confidence"
+      entity_category: "diagnostic"
+    temperature:
+      name: "Hot Tub Temperature"
+      # No delta filter: ESPHome's delta is strictly-greater and the panel shows
+      # whole degrees, so `delta: 1.0` discarded every real 1F step. The
+      # component already publishes each qualified value once (water_temp_gate.h).
+      # optimistic passes changes through immediately; the 30s re-send is for
+      # liveness only.
+      filters:
+        - heartbeat:
+            period: 30s
+            optimistic: true
+    detected_setpoint:
+      name: "Hot Tub Detected Setpoint"
+    retry_count:
+      name: "Hot Tub Retry Count"
+      entity_category: "diagnostic"
+
+# --- Number Entities ---
+number:
+  - platform: tublemetry_display
+    tublemetry_id: hot_tub_display
+    setpoint:
+      name: "Hot Tub Setpoint"
+      mode: BOX
+
+# --- Text Sensors ---
+text_sensor:
+  - platform: version
+    name: "Hot Tub Firmware Version"
+    entity_category: "diagnostic"
+  - platform: wifi_info
+    ip_address:
+      name: "Hot Tub IP Address"
+      entity_category: "diagnostic"
+    ssid:
+      name: "Hot Tub WiFi SSID"
+      entity_category: "diagnostic"
+    mac_address:
+      name: "Hot Tub MAC Address"
+      entity_category: "diagnostic"
+  - platform: tublemetry_display
+    tublemetry_id: hot_tub_display
+    display_string:
+      name: "Hot Tub Display"
+      entity_category: "diagnostic"
+    raw_hex:
+      name: "Hot Tub Raw Hex"
+      entity_category: "diagnostic"
+    display_state:
+      name: "Hot Tub Display State"
+      entity_category: "diagnostic"
+    digit_values:
+      name: "Hot Tub Digit Values"
+      entity_category: "diagnostic"
+    last_update:
+      name: "Hot Tub Last Update"
+      entity_category: "diagnostic"
+    version:
+      name: "Hot Tub Component Version"
+      entity_category: "diagnostic"
+    last_command_result:
+      name: "Hot Tub Last Command Result"
+      entity_category: "diagnostic"
+    injection_phase:
+      name: "Hot Tub Injection Phase"
+      entity_category: "diagnostic"
+
+# --- External Component ---
+external_components:
+  - source:
+      type: local
+      path: components
+
+# Synchronous clock+data display decoder
+# VS300FL4 protocol: Pin 6 = clock (24 pulses/frame at 60Hz), Pin 5 = data
+# Connect via RJ45 T-splitter. Voltage divider required (5V -> 3.3V).
+#
+# RJ45 wiring:
+#   Pin 1 (Orange/White) -> 5V power input to ESP32 (via bulk caps)
+#   Pin 4 (Blue)         -> ESP32 GND
+#   Pin 5 (Blue/White)   -> voltage divider -> data_pin GPIO
+#   Pin 6 (Green)        -> voltage divider -> clock_pin GPIO
+#
+# Power: ESP32 is powered directly from the tub's 5V rail (Pin 1).
+# Bulk capacitors on the 5V input absorb WiFi TX current spikes (~300mA)
+# so the Balboa board's regulator sees a smooth, low draw. Combined with
+# wifi power_save_mode: LIGHT to minimize average consumption.
+#
+# Pull-downs prevent floating-pin noise when display cable is not connected.
+tublemetry_display:
+  id: hot_tub_display
+  clock_pin:
+    number: GPIO16
+    mode:
+      input: true
+      pulldown: true
+  data_pin:
+    number: GPIO17
+    mode:
+      input: true
+      pulldown: true
+  # Button injection via AQY212EH photorelays. This one setting picks every
+  # button pin (see components/tublemetry_display/panel_layout.py):
+  #   GPIO18 -> photorelay -> RJ45 pin 8 (Temp, Brown)
+  #   GPIO19 -> photorelay -> RJ45 pin 2 (Light, Orange)
+  #   GPIO21 -> photorelay -> RJ45 pin 3 (Jets, Green/White)
+  # Omit it for read-only mode (no physical button control).
+  temp_buttons: 1
+  # Timing (defaults shown — adjust after real-hardware testing)
+  # press_duration_ms: 200
+  # inter_press_delay_ms: 300
+  # verify_timeout_ms: 10000
+  # cooldown_ms: 1000
+

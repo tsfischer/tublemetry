@@ -171,6 +171,8 @@ ESP32 GPIO18 ──> AQY212EH ──> RJ45 Pin 8 (Brown)    -- Temp Down
 ESP32 GPIO19 ──> AQY212EH ──> RJ45 Pin 2 (Orange)   -- Temp Up
 ```
 
+That is the layout with separate Up and Down buttons. For a panel with a single Temp button, see [Panel Variants](docs/PANEL-VARIANTS.md).
+
 ### Setpoint Strategy (probe + cache)
 
 The firmware uses a two-phase strategy to set the target temperature without a full sweep:

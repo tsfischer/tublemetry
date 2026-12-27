@@ -6,13 +6,15 @@ The presses run against the real firmware source (see test_injector_firmware.py)
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
+import yaml
 
-from test_injector_firmware import COMPONENT, harness, play, pytestmark, settled  # noqa: F401
+from test_injector_firmware import COMPONENT, ROOT, harness, play, pytestmark, settled  # noqa: F401
 
 # --- what each relay presses --------------------------------------------------
 
@@ -147,3 +149,33 @@ def test_refused_until_the_display_has_been_watched_long_enough(play):
     """Blanks could have been missed while there were no frames."""
     r = play("panel 100 98; run 5000; silent 2000; run 3000; light; wait; report")[-1]
     assert r["lights"] == 0
+
+
+# --- the ready-made config ----------------------------------------------------
+
+
+def load(name: str) -> dict:
+    class Loader(yaml.SafeLoader):
+        pass
+    Loader.add_multi_constructor("!", lambda loader, tag, node: f"!{tag} {node.value}")
+    return yaml.load((ROOT / "esphome" / name).read_text(), Loader)
+
+
+def test_single_temp_config_differs_only_in_its_buttons():
+    """The two files are otherwise copies, so a change to one belongs in both."""
+    two, one = load("tublemetry.yaml"), load("tublemetry-single-temp.yaml")
+    for config in (two, one):
+        config.pop("switch", None)
+        config["button"] = [b for b in config["button"] if b["platform"] != "template"]
+        for key in ("temp_buttons", "temp_up_pin", "temp_down_pin"):
+            config["tublemetry_display"].pop(key, None)
+    assert one == two
+
+
+def test_single_temp_config_has_no_way_around_the_guards():
+    text = (ROOT / "esphome" / "tublemetry-single-temp.yaml").read_text()
+    assert "digitalWrite" not in text
+    assert load("tublemetry-single-temp.yaml")["tublemetry_display"]["temp_buttons"] == 1
+    header = (COMPONENT / "tublemetry_display.h").read_text()
+    for call in re.findall(r"id\(hot_tub_display\)\.(\w+)\(\)", text):
+        assert f"void {call}()" in header

@@ -4,10 +4,10 @@ Balboa VS boards can be set up for two button layouts. The connector is the
 same, but **all four button wires change function**, so check which
 layout you have before wiring any relays.
 
-> **Firmware status:** the firmware currently supports only the Up + Down
-> layout. On a single-Temp spa, reading the display should work (not yet tested),
-> but do not connect the relays. The relay the firmware uses for "Temp Up" would
-> press **Light**.
+> **Firmware status:** both layouts are supported. Single-Temp control has been
+> tested against a simulated panel only, **not yet on a spa**. Use
+> `esphome/tublemetry-single-temp.yaml`, not `tublemetry.yaml`: on a single-Temp
+> spa, the relay that file uses for "Temp Up" would press **Light**.
 
 ## Which layout do I have?
 
@@ -31,6 +31,28 @@ Where each column comes from:
 - **Single Temp:** measured on a VS500Z system (P/N 54368-03) with a 3-button
   panel. [kgstorm/Balboa-GS5xx](https://github.com/kgstorm/Balboa-GS5xx) lists
   the same pinout, with a blower on pin 7.
+
+## Telling the firmware
+
+One setting picks every button pin, because the wiring follows from the panel:
+
+```yaml
+tublemetry_display:
+  temp_buttons: 1   # 1 = single Temp button, 2 = separate Up and Down
+```
+
+| RJ45 Pin | GPIO | `temp_buttons: 1` | `temp_buttons: 2` |
+|----------|------|-------------------|-------------------|
+| 2 | 19 | Light | Temp Up |
+| 3 | 21 | Jets | Light |
+| 7 | 22 | not used | Jets |
+| 8 | 18 | Temp | Temp Down |
+
+- **Leave it out** for read-only mode, or to keep listing `temp_up_pin` and
+  `temp_down_pin` yourself. The two ways cannot be combined.
+- **Light and Jets** are pressed with `press_light()` and `press_jets()`; see the
+  buttons in `tublemetry-single-temp.yaml`.
+- The table lives in `esphome/components/tublemetry_display/panel_layout.py`.
 
 ## DIP switches
 
@@ -100,8 +122,29 @@ tested here:
   filter programming.** Software must keep Light and Jets presses well clear of
   Temp presses.
 
-The [temperature controller in Balboa-GS5xx][gs5-tc] (MIT) already handles a
-single Temp button and is a useful reference.
+### What the firmware does
+
+1. Waits for the normal display, about 3 seconds without a blink.
+2. Presses Temp once to show the setpoint. If it is already right, it stops.
+3. Presses again and reads which way it moved.
+4. Right way: sends the remaining presses in one run, then checks the result.
+   Wrong way: goes back to step 1, now 1F further away. It allows three of these
+   fresh starts per command, then reports a failure.
+
+Light and Jets are refused until the display has gone about 3 seconds without a
+blink. **Known limit:** the first blink comes up to half a second after someone
+presses Temp on the panel, and a Light or Jets press in that moment cannot be
+refused.
+
+**To confirm on a real spa:**
+
+- Does the direction reverse every time, and how long must you wait first?
+- What does a press do at 80F or 104F?
+- Does the setpoint flash for at least 3 seconds after the last press?
+- Does the display blank between readings in Economy mode? If so, the firmware
+  never sees a quiet panel and will refuse to press anything.
+
+The approach follows the [temperature controller in Balboa-GS5xx][gs5-tc] (MIT).
 
 ## Boards this does not apply to
 
