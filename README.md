@@ -65,6 +65,10 @@ This controller is common in rotomolded spas from Strong Spas, Lifesmart, AquaRe
 
 The VS300FL4 does **not** use RS-485, BWA framing, or any documented Balboa protocol. The topside panel connector carries a synchronous clock+data signal:
 
+> **This pinout is for panels with separate Temp Up and Temp Down buttons.** With a
+> single Temp button, pins 2, 3, 7 and 8 do different things. See
+> [Panel Variants](docs/PANEL-VARIANTS.md).
+
 | RJ45 Pin | T568B Color | Signal |
 |----------|-------------|--------|
 | 1 | Orange/White | +5V power |
@@ -224,7 +228,9 @@ uv run python 485/scripts/ladder_sigrok.py
 
 ## Related Projects
 
-- [MagnusPer/Balboa-GS510SZ](https://github.com/MagnusPer/Balboa-GS510SZ) -- Same protocol family (GS-series boards). Primary reference for interrupt-driven reading approach.
+- [MagnusPer/Balboa-GS510SZ](https://github.com/MagnusPer/Balboa-GS510SZ) -- Same protocol family (GS-series boards). Primary reference for interrupt-driven reading approach. **Different RJ45 pinout** (+5V on pin 7).
+- [kgstorm/Balboa-GS100-with-VL260-topside](https://github.com/kgstorm/Balboa-GS100-with-VL260-topside) -- Same pinout and 24-bit frame, for panels with separate temperature buttons. ESPHome.
+- [kgstorm/Balboa-GS5xx](https://github.com/kgstorm/Balboa-GS5xx) -- Same idea for panels with a single Temp button. ESPHome.
 - [Shuraxxx/Balboa-GS523DZ](https://github.com/Shuraxxx/-Balboa-GS523DZ-with-panel-VL801D-DeluxeSerie--MQTT) -- Similar VL panel, similar approach.
 - [netmindz/balboa_GL_ML_spa_control](https://github.com/netmindz/balboa_GL_ML_spa_control) -- **Different protocol** (GL/ML boards with smart panels use RS-485). Does NOT apply to VS-series.
 - [ccutrer/balboa_worldwide_app](https://github.com/ccutrer/balboa_worldwide_app) -- BWA Wi-Fi protocol for BP-series boards. Does NOT apply to VS-series.

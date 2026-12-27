@@ -61,6 +61,10 @@ MagnusPer/Balboa-GS510SZ project (same protocol family) with one exception:
 
 ## RJ45 Pinout (Confirmed)
 
+> **This pinout is for panels with separate Temp Up and Temp Down buttons.** With a
+> single Temp button, pins 2, 3, 7 and 8 do different things. See
+> [Panel Variants](../docs/PANEL-VARIANTS.md).
+
 | Pin | T568B Color  | Function |
 |-----|-------------|----------|
 | 1   | Orange/White | +5V Power |

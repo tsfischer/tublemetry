@@ -28,6 +28,10 @@
 
 ## RJ45 Pinout (Confirmed)
 
+> **This pinout is for panels with separate Temp Up and Temp Down buttons.** With a
+> single Temp button, pins 2, 3, 7 and 8 do different things. See
+> [Panel Variants](PANEL-VARIANTS.md).
+
 | Pin | Color        | Function      | ESP32 Connection                    |
 |-----|-------------|---------------|--------------------------------------|
 | 1   | Orange/White | **+5V Power** | → ESP32 VIN + photorelay commons    |
