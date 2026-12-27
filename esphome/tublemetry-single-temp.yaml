@@ -74,8 +74,8 @@ button:
   - platform: safe_mode
     name: "Hot Tub Safe Mode"
     entity_category: "diagnostic"
-  # Refused while the setpoint may be flashing: Temp followed by Light or Jets
-  # changes a mode on the spa.
+  # These wait while the setpoint may be flashing: Temp followed by Light or Jets
+  # changes a mode on the spa. Dropped after 30 s if the panel never goes quiet.
   - platform: template
     name: "Hot Tub Light Button"
     icon: "mdi:lightbulb"

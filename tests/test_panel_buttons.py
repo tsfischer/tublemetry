@@ -105,49 +105,82 @@ def test_every_pin_has_a_setter_in_the_firmware(component):
 
 @pytest.mark.parametrize("button,count", [("light", "lights"), ("jets", "jets")])
 def test_one_press_on_a_quiet_panel(play, button, count):
-    r = play(f"panel 100 98; run 5000; {button}; wait; run 3000; report")[-1]
+    r = play(f"panel 100 98; run 5000; {button}; run 3000; report")[-1]
     assert (r[count], r["mode_changes"], r["busy"], r["panel"]) == (1, 0, 0, 100)
 
 
 def test_presses_do_not_cost_the_verified_setpoint(play):
-    r = play(settled(100, 98) + "light; wait; run 4000; cmd 100; wait; report")[-1]
+    r = play(settled(100, 98) + "light; run 4000; cmd 100; wait; report")[-1]
     assert (r["result"], r["presses"]) == ("success", 0)
 
 
-@pytest.mark.parametrize("button", ["light", "jets"])
+@pytest.mark.parametrize("button,count", [("light", "lights"), ("jets", "jets")])
 @pytest.mark.parametrize("phase", range(0, 1000, 125))
-def test_refused_from_the_first_blink_until_the_flashing_ends(play, button, phase):
+def test_waits_from_the_first_blink_until_the_flashing_ends(play, button, count, phase):
     """Someone taps Temp on the panel, then Home Assistant asks for Light or Jets.
 
     Until the first blank the display looks normal, so a request in that first
-    half second cannot be refused; that is a known limit.
+    half second cannot be held back; that is a known limit.
     """
     for delay in range(700, 5000, 100):
-        r = play(f"panel 100 98; set phase {phase}; run 5000; press up; run {delay}; {button}; wait; report")[-1]
-        assert r["mode_changes"] == 0, f"delay {delay}"
-
-
-def test_allowed_again_soon_after_the_flashing_ends(play):
-    r = play("panel 100 98; run 5000; press up; run 9000; light; wait; report")[-1]
-    assert (r["lights"], r["mode_changes"]) == (1, 0)
+        r = play(f"panel 100 98; set phase {phase}; run 5000; press up; run {delay}; {button};"
+                 "run 10000; report")[-1]
+        assert (r[count], r["mode_changes"]) == (1, 0), f"delay {delay}"
 
 
 @pytest.mark.parametrize("phase", range(0, 1000, 125))
-def test_never_lands_near_our_own_temp_presses(play, phase):
+def test_waits_for_our_own_temperature_change(play, phase):
     for delay in range(0, 16_000, 250):
-        r = play(f"panel 100 98; set phase {phase}; run 5000; cmd 103; run {delay}; light; run 700;"
-                 "wait; report")[-1]
-        assert (r["mode_changes"], r["panel"], r["result"]) == (0, 103, "success"), f"delay {delay}"
+        r = play(f"panel 100 98; set phase {phase}; run 5000; cmd 103; run {delay}; light; wait; run 10000; report")[-1]
+        assert (r["lights"], r["mode_changes"], r["panel"], r["result"]) == (1, 0, 103, "success"), f"delay {delay}"
 
 
-def test_refused_when_the_display_cannot_be_read(play):
-    r = play("panel 100 98; run 5000; silent 60000; run 1000; light; wait; report")[-1]
+def test_waits_while_someone_keeps_adjusting(play):
+    presses = "press up; run 1500;" * 12  # 18 s at the panel
+    r = play(f"panel 85 98; run 5000; press up; run 700; light; {presses} run 10000; report")[-1]
+    assert (r["lights"], r["mode_changes"]) == (1, 0)
+
+
+def test_dropped_if_the_panel_stays_in_use(play):
+    presses = "press up; run 1500;" * 24  # 36 s at the panel
+    r = play(f"panel 80 98; run 5000; press up; run 700; light; {presses} run 30000; report")[-1]
     assert r["lights"] == 0
 
 
-def test_refused_until_the_display_has_been_watched_long_enough(play):
+def test_tapping_twice_while_it_waits_is_one_press(play):
+    r = play("panel 100 98; run 5000; press up; run 1000; light; run 1000; light; run 15000; report")[-1]
+    assert r["lights"] == 1
+
+
+def test_tapping_again_after_the_press_is_a_second_press(play):
+    r = play("panel 100 98; run 5000; light; run 1000; light; run 5000; report")[-1]
+    assert r["lights"] == 2
+
+
+def test_light_and_jets_can_both_wait(play):
+    r = play("panel 100 98; run 5000; press up; run 1000; light; jets; run 15000; report")[-1]
+    assert (r["lights"], r["jets"], r["mode_changes"]) == (1, 1, 0)
+
+
+def test_a_short_loss_of_the_display_only_delays_the_press(play):
     """Blanks could have been missed while there were no frames."""
-    r = play("panel 100 98; run 5000; silent 2000; run 3000; light; wait; report")[-1]
+    early, late = play("panel 100 98; run 5000; silent 2000; run 1000; light; run 3500; report; run 3000; report")
+    assert (early["lights"], late["lights"]) == (0, 1)
+
+
+def test_dropped_if_the_display_stays_unreadable(play):
+    r = play("panel 100 98; run 5000; silent 40000; run 1000; light; run 60000; report")[-1]
+    assert r["lights"] == 0
+
+
+def test_dropped_if_the_temperature_change_is_in_trouble(play):
+    """Otherwise the light would come on minutes after it was asked for."""
+    r = play("panel 100 98; run 5000; set lost_press 100; cmd 103; run 500; light; wait; run 30000; report")[-1]
+    assert (r["result"], r["lights"]) == ("failed", 0)
+
+
+def test_abort_forgets_waiting_presses(play):
+    r = play("panel 100 98; run 5000; cmd 103; run 500; light; abort; run 30000; report")[-1]
     assert r["lights"] == 0
 
 

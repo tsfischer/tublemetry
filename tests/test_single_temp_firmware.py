@@ -103,15 +103,24 @@ def test_waits_for_someone_using_the_panel(play, delay):
 
 @pytest.mark.parametrize("button", ["light", "jets"])
 def test_temp_is_kept_apart_from_light_and_jets(play, button):
-    r = play(f"single; panel 100 95; run 5000; {button}; wait; cmd 103; run 1500; report; wait; report")
-    assert (r[-2]["presses"], r[-1]["mode_changes"], r[-1]["panel"]) == (0, 0, 103)
+    for delay in range(100, 1900, 100):  # checked 1.5 s later, so within 3 s of the press
+        soon, end = play(f"single; panel 100 95; run 5000; {button}; run {delay}; cmd 103; run 1500; report;"
+                         "wait; report")[-2:]
+        assert (soon["presses"], end["mode_changes"], end["panel"]) == (0, 0, 103), f"delay {delay}"
 
 
-@pytest.mark.parametrize("button", ["light", "jets"])
-def test_light_and_jets_never_land_in_a_temp_sequence(play, button):
+@pytest.mark.parametrize("button,count", [("light", "lights"), ("jets", "jets")])
+def test_light_and_jets_wait_for_the_temp_sequence(play, button, count):
     for delay in range(0, 24_000, 250):
-        r = play(f"single; panel 100 95; run 5000; cmd 103; run {delay}; {button}; run 700; wait; report")[-1]
-        assert (r["mode_changes"], r["panel"]) == (0, 103), f"delay {delay}"
+        r = play(f"single; panel 100 95; run 5000; cmd 103; run {delay}; {button}; wait; run 10000; report")[-1]
+        assert (r[count], r["mode_changes"], r["panel"]) == (1, 0, 103), f"delay {delay}"
+
+
+def test_light_waits_out_even_the_longest_change(play):
+    """24F, starting the wrong way: over 30 s, and nothing is wrong."""
+    r = play("single; panel 80 95; set next_dir -1; run 5000; cmd 104; light; wait; run 10000; report")[-1]
+    assert r["ms"] > 30_000 - 5_000
+    assert (r["lights"], r["mode_changes"], r["panel"]) == (1, 0, 104)
 
 
 def test_test_press_and_refresh_reveal_without_changing(play):

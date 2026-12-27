@@ -109,11 +109,12 @@ class ButtonInjector {
   /// Fire a single raw button press for hardware validation. Only works when IDLE.
   void press_once(bool temp_up) { this->press_once(temp_up ? PanelButton::TEMP_UP : PanelButton::TEMP_DOWN); }
 
-  /// Press one named button once. Only works when IDLE.
+  /// Press one named button once. Temp presses only work when IDLE.
   ///
   /// Temp followed by Light changes the heating mode, and Temp followed by Jets
-  /// opens filter programming. So Light and Jets are refused unless the panel is
-  /// quiet (see panel_quiet_), whoever pressed Temp.
+  /// opens filter programming. So Light and Jets wait until the panel is quiet
+  /// (see panel_quiet_), whoever pressed Temp, and are dropped after
+  /// AUX_WAIT_MS. Asking again for a button that is still waiting changes nothing.
   void press_once(PanelButton button);
 
   /// Fire a net-zero two-press sequence (down then up) to force the display to flash
@@ -182,6 +183,10 @@ class ButtonInjector {
   /// The setpoint blinks at least once a second while it flashes, so this long
   /// without a blank or a Temp press means the flashing is over.
   static constexpr uint32_t PANEL_QUIET_MS = 3000;
+  /// How long a Light or Jets press waits for someone at the panel, or for a
+  /// display that cannot be read. Our own temperature change does not count
+  /// unless it has already had to retry.
+  static constexpr uint32_t AUX_WAIT_MS = 30000;
   /// Longer than this without a frame and a blank could have been missed.
   static constexpr uint32_t DISPLAY_GAP_MS = 500;
 
@@ -235,6 +240,13 @@ class ButtonInjector {
   uint8_t restarts_{0};            // single Temp button: fresh starts used by this command
   uint32_t last_press_ms_{0};      // millis() of our last Temp press, any phase
   uint32_t last_aux_press_ms_{0};  // millis() of our last Light or Jets press
+  struct WaitingPress {
+    PanelButton button;
+    bool waiting{false};
+    uint32_t since_ms{0};
+  };
+  WaitingPress waiting_presses_[2]{{PanelButton::LIGHT}, {PanelButton::JETS}};
+  float queued_target_{NAN};       // temperature asked for during a Light or Jets press
   uint32_t last_frame_ms_{0};      // millis() of the last readable frame
   uint32_t quiet_since_ms_{0};     // start of unbroken frames with no blank
   // The setpoint the injector itself last VERIFIED on the panel, and when it was
@@ -286,6 +298,7 @@ class ButtonInjector {
   void loop_verifying_();
   void loop_retrying_();
   void loop_cooldown_();
+  void loop_waiting_presses_();
   void loop_button_press_();
   void loop_refreshing_();
   GPIOPin *pin_for_(PanelButton button) const;

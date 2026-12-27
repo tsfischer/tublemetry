@@ -131,10 +131,12 @@ tested here:
    Wrong way: goes back to step 1, now 1F further away. It allows three of these
    fresh starts per command, then reports a failure.
 
-Light and Jets are refused until the display has gone about 3 seconds without a
-blink. **Known limit:** the first blink comes up to half a second after someone
-presses Temp on the panel, and a Light or Jets press in that moment cannot be
-refused.
+Light and Jets wait until the display has gone about 3 seconds without a blink.
+They wait out the firmware's own temperature changes, but are dropped after 30
+seconds if someone keeps using the panel, the display cannot be read, or a
+temperature change is having to retry. **Known limit:** the first blink comes up
+to half a second after someone presses Temp on the panel, and a Light or Jets
+press in that moment cannot be held back.
 
 **To confirm on a real spa:**
 
@@ -142,7 +144,7 @@ refused.
 - What does a press do at 80F or 104F?
 - Does the setpoint flash for at least 3 seconds after the last press?
 - Does the display blank between readings in Economy mode? If so, the firmware
-  never sees a quiet panel and will refuse to press anything.
+  never sees a quiet panel and will not press anything.
 
 The approach follows the [temperature controller in Balboa-GS5xx][gs5-tc] (MIT).
 

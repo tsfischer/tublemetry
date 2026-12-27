@@ -63,7 +63,7 @@ class TublemetryDisplay : public Component {
   void test_press_up() { if (this->injector_ != nullptr) this->injector_->press_once(true); }
   void test_press_down() { if (this->injector_ != nullptr) this->injector_->press_once(false); }
 
-  // One press of a named button. Light and Jets are refused near a Temp press.
+  // One press of a named button. Light and Jets wait until clear of any Temp press.
   void press_temp() { this->press_(PanelButton::TEMP); }
   void press_light() { this->press_(PanelButton::LIGHT); }
   void press_jets() { this->press_(PanelButton::JETS); }
