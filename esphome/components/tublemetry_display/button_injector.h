@@ -32,6 +32,8 @@ enum class InjectorPhase : uint8_t {
   TEST_PRESS,     // Single raw press for hardware testing (bypasses sequence)
   REFRESHING,     // Net-zero two-press sequence (down then up) to force setpoint flash
   BUTTON_PRESS,   // Single Light or Jets press
+  WAITING,        // Waiting for the normal display before pressing Temp
+  FINDING_DIRECTION,  // Single Temp button: one press to see which way it moves
 };
 
 /// Result of the last completed sequence.
@@ -53,6 +55,14 @@ enum class InjectorResult : uint8_t {
 ///     the exact delta and press up or down accordingly. No sweep.
 ///   - If the setpoint is unknown (first boot or reset): press down once to
 ///     reveal the setpoint on the display (PROBING), then adjust from there.
+///
+/// Single Temp button (temp_pin set): the panel picks the direction, keeps it while
+/// the setpoint flashes, and reverses it next time. So every command
+///   1. waits for the normal display, so it never joins someone else's session,
+///   2. presses once to reveal the setpoint (PROBING),
+///   3. presses once more and reads which way it moved (FINDING_DIRECTION),
+///   4. right way: sends the rest in one run and verifies; wrong way: back to 1.
+/// The approach follows kgstorm/Balboa-GS5xx (MIT).
 ///
 /// All timing is non-blocking — call loop() from the parent component's loop.
 class ButtonInjector {
@@ -109,6 +119,7 @@ class ButtonInjector {
   /// Fire a net-zero two-press sequence (down then up) to force the display to flash
   /// the current setpoint. Rejected if busy or not configured. Does NOT modify
   /// known_setpoint_. Use for auto-refresh keepalive.
+  /// A single Temp button only needs the first press: it reveals without changing.
   void refresh();
 
   /// Drive the state machine. Call every loop() iteration.
@@ -155,7 +166,9 @@ class ButtonInjector {
   InjectorResult last_result() const { return this->last_result_; }
   float target_temperature() const { return this->target_temp_; }
   bool is_busy() const { return this->phase_ != InjectorPhase::IDLE; }
-  bool is_configured() const { return this->temp_up_pin_ != nullptr && this->temp_down_pin_ != nullptr; }
+  bool is_configured() const { 
+    return this->single_temp_() || (this->temp_up_pin_ != nullptr && this->temp_down_pin_ != nullptr);
+  }
 
   // --- Constants ---
   static constexpr float TEMP_FLOOR = 80.0f;
@@ -171,6 +184,16 @@ class ButtonInjector {
   static constexpr uint32_t PANEL_QUIET_MS = 3000;
   /// Longer than this without a frame and a blank could have been missed.
   static constexpr uint32_t DISPLAY_GAP_MS = 500;
+
+  /// How long to wait for the panel to go quiet before giving up on an attempt.
+  static constexpr uint32_t WAIT_TIMEOUT_MS = 20000;
+  /// Single Temp button: Balboa's guide says the setpoint flashes for about 3 s.
+  /// After a longer gap than this the next press might only wake the panel, and
+  /// the ones after it would then go the wrong way.
+  static constexpr uint32_t FLASH_SAFE_MS = 2500;
+  /// Single Temp button: fresh starts allowed per command after moving the wrong
+  /// way. Each wrong start costs 1F, so this also limits how far it can stray.
+  static constexpr uint8_t MAX_RESTARTS = 3;
 
   // --- String helpers ---
   static const char *button_to_string(PanelButton button);
@@ -207,7 +230,9 @@ class ButtonInjector {
   uint32_t last_action_ms_{0};     // millis() of last pin state change
   float last_display_temp_{NAN};   // last temperature fed from display stream
   float probed_setpoint_{NAN};     // setpoint captured during PROBING phase
-  uint32_t probe_press_ms_{0};     // millis() of the PROBING press
+  uint32_t probe_press_ms_{0};     // millis() of the PROBING or FINDING_DIRECTION press
+  bool direction_known_{false};    // single Temp button: adjusting_up_ was seen on the panel
+  uint8_t restarts_{0};            // single Temp button: fresh starts used by this command
   uint32_t last_press_ms_{0};      // millis() of our last Temp press, any phase
   uint32_t last_aux_press_ms_{0};  // millis() of our last Light or Jets press
   uint32_t last_frame_ms_{0};      // millis() of the last readable frame
@@ -249,7 +274,14 @@ class ButtonInjector {
   void start_adjusting_(float from_setpoint);
   bool panel_verified_at_(float target) const;
   void forget_setpoint_();
+  bool single_temp_() const { return this->temp_pin_ != nullptr; }
+  GPIOPin *temp_pin_for_(bool up) const;
+  void start_attempt_();
+  void restart_(const std::string &reason);
+  bool flash_may_be_over_() const;
+  void loop_waiting_();
   void loop_probing_();
+  void loop_finding_direction_();
   void loop_adjusting_();
   void loop_verifying_();
   void loop_retrying_();

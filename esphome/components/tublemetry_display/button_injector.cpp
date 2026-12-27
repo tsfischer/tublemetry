@@ -22,6 +22,8 @@ const char *ButtonInjector::phase_to_string(InjectorPhase phase) {
     case InjectorPhase::TEST_PRESS: return "test_press";
     case InjectorPhase::REFRESHING: return "refreshing";
     case InjectorPhase::BUTTON_PRESS: return "button_press";
+    case InjectorPhase::WAITING:    return "waiting";
+    case InjectorPhase::FINDING_DIRECTION: return "finding_direction";
     default:                        return "unknown";
   }
 }
@@ -98,6 +100,7 @@ bool ButtonInjector::request_temperature(float target) {
   this->target_temp_ = target;
   this->sequence_count_++;
   this->retry_count_ = 0;
+  this->restarts_ = 0;
   this->presses_consumed_ = 0;
 
   if (this->known_setpoint_ == target) {
@@ -111,21 +114,33 @@ bool ButtonInjector::request_temperature(float target) {
     this->forget_setpoint_();
   }
 
-  if (!std::isnan(this->known_setpoint_)) {
+  // A Temp press right after Light or Jets is kept apart from it
+  const bool after_aux = this->last_aux_press_ms_ != 0 && millis() - this->last_aux_press_ms_ < PANEL_QUIET_MS;
+  if (this->single_temp_() || after_aux) {
+    ESP_LOGI(TAG, "Starting sequence #%lu: target %.0fF — waiting for the normal display",
+             (unsigned long) this->sequence_count_, target);
+    this->transition_to_(InjectorPhase::WAITING);
+  } else {
+    this->start_attempt_();
+  }
+  return true;
+}
+
+void ButtonInjector::start_attempt_() {
+  this->direction_known_ = false;
+  if (!this->single_temp_() && !std::isnan(this->known_setpoint_)) {
     // Setpoint is known — go directly to adjusting (no probe needed)
     ESP_LOGI(TAG, "Starting sequence #%lu: %.0fF -> %.0fF (known setpoint)",
              (unsigned long) this->sequence_count_,
-             this->known_setpoint_, target);
+             this->known_setpoint_, this->target_temp_);
     this->start_adjusting_(this->known_setpoint_);
   } else {
-    // Setpoint unknown — probe with one down press to discover it
+    // Setpoint unknown — probe with one press to discover it
     ESP_LOGI(TAG, "Starting sequence #%lu: target %.0fF — probing setpoint",
-             (unsigned long) this->sequence_count_, target);
+             (unsigned long) this->sequence_count_, this->target_temp_);
     this->probed_setpoint_ = NAN;
     this->transition_to_(InjectorPhase::PROBING);
   }
-
-  return true;
 }
 
 // --- Single press ---
@@ -167,6 +182,19 @@ void ButtonInjector::refresh() {
   if (this->is_busy()) {
     ESP_LOGW(TAG, "Cannot refresh — sequence in progress (phase: %s)",
              phase_to_string(this->phase_));
+    return;
+  }
+
+  if (this->single_temp_()) {
+    if (!this->panel_quiet_()) {
+      ESP_LOGW(TAG, "Cannot refresh — another Temp press now would change the setpoint");
+      return;
+    }
+    this->presses_remaining_ = 1;
+    this->presses_total_ = 1;
+    this->adjusting_up_ = false;
+    ESP_LOGI(TAG, "Refresh: one press to reveal the setpoint");
+    this->transition_to_(InjectorPhase::REFRESHING);
     return;
   }
 
@@ -212,8 +240,14 @@ void ButtonInjector::loop() {
   switch (this->phase_) {
     case InjectorPhase::IDLE:
       return;
+    case InjectorPhase::WAITING:
+      this->loop_waiting_();
+      break;
     case InjectorPhase::PROBING:
       this->loop_probing_();
+      break;
+    case InjectorPhase::FINDING_DIRECTION:
+      this->loop_finding_direction_();
       break;
     case InjectorPhase::ADJUSTING:
       this->loop_adjusting_();
@@ -239,6 +273,76 @@ void ButtonInjector::loop() {
 
 // --- Phase loops ---
 
+void ButtonInjector::loop_waiting_() {
+  const uint32_t now = millis();
+  const bool after_aux = this->last_aux_press_ms_ != 0 && now - this->last_aux_press_ms_ < PANEL_QUIET_MS;
+  if (this->panel_quiet_() && !after_aux) {
+    this->start_attempt_();
+  } else if (now - this->phase_start_ms_ >= WAIT_TIMEOUT_MS) {
+    this->finish_sequence_(InjectorResult::TIMEOUT, "panel never went quiet");
+  }
+}
+
+void ButtonInjector::loop_finding_direction_() {
+  const uint32_t now = millis();
+  const uint32_t elapsed = now - this->last_action_ms_;
+
+  if (this->pin_active_) {
+    if (elapsed >= this->press_duration_ms_) {
+      this->release_pin_(this->temp_pin_);
+      this->pin_active_ = false;
+      this->last_action_ms_ = now;
+    }
+    return;
+  }
+
+  if (this->phase_start_ms_ == this->last_action_ms_) {  // not pressed yet
+    if (elapsed < this->inter_press_delay_ms_) {
+      return;
+    }
+    if (this->flash_may_be_over_()) {
+      this->finish_sequence_(InjectorResult::TIMEOUT, "too slow, flashing may have ended");
+      return;
+    }
+    this->press_pin_(this->temp_pin_);
+    this->pin_active_ = true;
+    this->last_action_ms_ = now;
+    this->probe_press_ms_ = now;
+    return;
+  }
+
+  const bool fresh = !std::isnan(this->confirmed_setpoint_) &&
+                     static_cast<int32_t>(this->confirmed_setpoint_seen_ms_ - this->probe_press_ms_) > 0;
+  // An unchanged reading may just be from before the panel reacted: keep looking.
+  if (!fresh || this->confirmed_setpoint_ == this->probed_setpoint_) {
+    const bool at_limit = this->probed_setpoint_ <= TEMP_FLOOR || this->probed_setpoint_ >= TEMP_CEILING;
+    if (at_limit && now - this->last_press_ms_ >= OWN_FLASH_MS) {
+      this->restart_("already at the end of the range, so probably the wrong way");
+    } else if (now - this->phase_start_ms_ >= this->verify_timeout_ms_) {
+      this->finish_sequence_(InjectorResult::TIMEOUT, "Temp press did not move the setpoint");
+    }
+    return;
+  }
+
+  const float reading = this->confirmed_setpoint_;
+  const float moved = reading - this->probed_setpoint_;
+  if (std::fabs(moved) != 1.0f) {
+    this->finish_sequence_(InjectorResult::TIMEOUT, "unexpected setpoint change");
+    return;
+  }
+
+  const bool up = moved > 0;
+  ESP_LOGI(TAG, "Temp button is moving %s: %.0fF -> %.0fF", up ? "up" : "down", this->probed_setpoint_, reading);
+  if (reading == this->target_temp_) {
+    this->finish_sequence_(InjectorResult::SUCCESS);
+  } else if (up != (this->target_temp_ > reading)) {
+    this->restart_("Temp button is moving the wrong way");
+  } else {
+    this->direction_known_ = true;
+    this->start_adjusting_(reading);
+  }
+}
+
 void ButtonInjector::loop_probing_() {
   uint32_t now = millis();
   uint32_t elapsed = now - this->last_action_ms_;
@@ -246,7 +350,7 @@ void ButtonInjector::loop_probing_() {
   if (this->pin_active_) {
     // Press is active — wait for press duration then release
     if (elapsed >= this->press_duration_ms_) {
-      this->release_pin_(this->temp_down_pin_);
+      this->release_pin_(this->temp_pin_for_(false));
       this->pin_active_ = false;
       this->last_action_ms_ = now;
     }
@@ -258,8 +362,12 @@ void ButtonInjector::loop_probing_() {
 
     // Time to fire the probe press or read the result
     if (this->phase_start_ms_ == this->last_action_ms_) {
-      // Haven't pressed yet — fire the probe down press
-      this->press_pin_(this->temp_down_pin_);
+      if (this->single_temp_() && !this->panel_quiet_()) {
+        this->transition_to_(InjectorPhase::WAITING);  // someone just started using the panel
+        return;
+      }
+      // Haven't pressed yet — fire the probe press (down, if there is a choice)
+      this->press_pin_(this->temp_pin_for_(false));
       this->pin_active_ = true;
       this->last_action_ms_ = now;
       this->probe_press_ms_ = now;
@@ -270,8 +378,12 @@ void ButtonInjector::loop_probing_() {
       if (!std::isnan(this->confirmed_setpoint_) &&
           static_cast<int32_t>(this->confirmed_setpoint_seen_ms_ - this->probe_press_ms_) > 0) {
         this->probed_setpoint_ = this->confirmed_setpoint_;
-        ESP_LOGI(TAG, "Probed setpoint: %.0fF (flash after down press)", this->probed_setpoint_);
-        this->start_adjusting_(this->probed_setpoint_);
+        ESP_LOGI(TAG, "Probed setpoint: %.0fF (flash after probe press)", this->probed_setpoint_);
+        if (this->single_temp_() && this->probed_setpoint_ != this->target_temp_) {
+          this->transition_to_(InjectorPhase::FINDING_DIRECTION);
+        } else {
+          this->start_adjusting_(this->probed_setpoint_);
+        }
       } else {
         // No flash yet — keep waiting (verify timeout will catch runaway)
         uint32_t total_elapsed = now - this->phase_start_ms_;
@@ -286,7 +398,7 @@ void ButtonInjector::loop_probing_() {
 void ButtonInjector::loop_adjusting_() {
   uint32_t now = millis();
   uint32_t elapsed = now - this->last_action_ms_;
-  GPIOPin *pin = this->adjusting_up_ ? this->temp_up_pin_ : this->temp_down_pin_;
+  GPIOPin *pin = this->temp_pin_for_(this->adjusting_up_);
 
   if (this->pin_active_) {
     if (elapsed >= this->press_duration_ms_) {
@@ -317,6 +429,10 @@ void ButtonInjector::loop_adjusting_() {
     }
   } else {
     if (elapsed >= this->inter_press_delay_ms_) {
+      if (this->single_temp_() && this->flash_may_be_over_()) {
+        this->finish_sequence_(InjectorResult::TIMEOUT, "too slow, flashing may have ended");
+        return;
+      }
       this->press_pin_(pin);
       this->pin_active_ = true;
       this->last_action_ms_ = now;
@@ -347,6 +463,10 @@ void ButtonInjector::loop_verifying_() {
     // within the N+2 budget. This closed loop is immune to the wake press.
     int remaining = static_cast<int>(roundf(this->target_temp_)) -
                     static_cast<int>(roundf(this->confirmed_setpoint_));
+    if (this->single_temp_() && (!this->direction_known_ || (remaining > 0) != this->adjusting_up_)) {
+      this->restart_("setpoint is past the target");  // cannot turn around while it flashes
+      return;
+    }
     if (remaining != 0 && this->presses_consumed_ < this->press_budget_) {
       uint8_t budget_left = this->press_budget_ - this->presses_consumed_;
       uint8_t more = static_cast<uint8_t>(std::abs(remaining));
@@ -416,6 +536,24 @@ void ButtonInjector::loop_button_press_() {
   }
 }
 
+// --- Fresh start (single Temp button) ---
+
+void ButtonInjector::restart_(const std::string &reason) {
+  this->forget_setpoint_();
+  if (this->restarts_ >= MAX_RESTARTS) {
+    if (!std::isnan(this->confirmed_setpoint_)) {
+      this->last_confirmed_setpoint_ = this->confirmed_setpoint_;  // report where the panel really is
+    }
+    this->finish_sequence_(InjectorResult::FAILED, reason);
+    return;
+  }
+  this->restarts_++;
+  ESP_LOGI(TAG, "Fresh start %d/%d: %s", (int) this->restarts_, (int) MAX_RESTARTS, reason.c_str());
+  this->transition_to_(InjectorPhase::WAITING);
+}
+
+bool ButtonInjector::flash_may_be_over_() const { return millis() - this->last_press_ms_ > FLASH_SAFE_MS; }
+
 // --- Retry logic ---
 
 void ButtonInjector::loop_retrying_() {
@@ -429,7 +567,7 @@ void ButtonInjector::loop_retrying_() {
     // D-01: Always re-probe from scratch -- invalidate cache
     this->forget_setpoint_();
     this->probed_setpoint_ = NAN;
-    this->transition_to_(InjectorPhase::PROBING);
+    this->transition_to_(this->single_temp_() ? InjectorPhase::WAITING : InjectorPhase::PROBING);
   }
 }
 
@@ -467,7 +605,7 @@ void ButtonInjector::loop_refreshing_() {
 
   // Direction: first press (presses_remaining_==2) is DOWN, second (presses_remaining_==1) is UP.
   // adjusting_up_ starts false (set in refresh()); flip to true after first press completes.
-  GPIOPin *pin = this->adjusting_up_ ? this->temp_up_pin_ : this->temp_down_pin_;
+  GPIOPin *pin = this->temp_pin_for_(this->adjusting_up_);
 
   if (this->pin_active_) {
     if (elapsed >= this->press_duration_ms_) {
@@ -493,7 +631,7 @@ void ButtonInjector::loop_refreshing_() {
   } else {
     if (elapsed >= this->inter_press_delay_ms_) {
       // Re-read pin after possible direction flip
-      GPIOPin *next_pin = this->adjusting_up_ ? this->temp_up_pin_ : this->temp_down_pin_;
+      GPIOPin *next_pin = this->temp_pin_for_(this->adjusting_up_);
       this->press_pin_(next_pin);
       this->pin_active_ = true;
       this->last_action_ms_ = now;
@@ -517,7 +655,7 @@ void ButtonInjector::feed_confirmed_setpoint(float temp, uint32_t seen_ms) {
 // --- What we know about the panel ---
 
 void ButtonInjector::set_known_setpoint(float sp) {
-  const bool ours = this->phase_ != InjectorPhase::IDLE && this->phase_ != InjectorPhase::COOLDOWN &&
+  const bool ours = this->phase_ != InjectorPhase::IDLE && this->phase_ != InjectorPhase::WAITING && this->phase_ != InjectorPhase::COOLDOWN &&
                     this->phase_ != InjectorPhase::TEST_PRESS && this->phase_ != InjectorPhase::BUTTON_PRESS;
   if (ours) {
     this->known_setpoint_ = sp;
@@ -583,10 +721,18 @@ void ButtonInjector::transition_to_(InjectorPhase new_phase) {
   this->phase_start_ms_ = millis();
   this->last_action_ms_ = millis();
   this->pin_active_ = false;
-  if (new_phase == InjectorPhase::PROBING || new_phase == InjectorPhase::VERIFYING) {
+  if (new_phase == InjectorPhase::PROBING || new_phase == InjectorPhase::VERIFYING ||
+      new_phase == InjectorPhase::FINDING_DIRECTION) {
     this->confirmed_setpoint_ = NAN;  // only a flash from this phase counts
   }
   this->publish_state_();
+}
+
+GPIOPin *ButtonInjector::temp_pin_for_(bool up) const {
+  if (this->single_temp_()) {
+    return this->temp_pin_;
+  }
+  return up ? this->temp_up_pin_ : this->temp_down_pin_;
 }
 
 GPIOPin *ButtonInjector::pin_for_(PanelButton button) const {
@@ -653,7 +799,7 @@ void ButtonInjector::finish_sequence_(InjectorResult result, const std::string &
   if (result == InjectorResult::SUCCESS) {
     this->success_count_++;
     this->known_setpoint_ = this->target_temp_;
-    if (this->phase_ == InjectorPhase::VERIFYING) {  // not when nothing was pressed
+    if (this->phase_ == InjectorPhase::VERIFYING || this->phase_ == InjectorPhase::FINDING_DIRECTION) {  // not when nothing was pressed
       this->trusted_setpoint_ = this->target_temp_;
       this->trusted_ms_ = millis();
     }

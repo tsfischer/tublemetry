@@ -19,6 +19,11 @@
 //   injector_harness sweep KNOWN [STEP]  grid over setpoint, target, water, press
 //                                  latency and blink phase (every STEP ms)
 //   injector_harness fuzz N FAULT  N random command chains with a panel fault
+//   ... add a last argument "single" to sweep or fuzz for a one-Temp-button panel
+//
+// One-Temp-button panel, from Balboa's operation guide, NOT yet measured: the
+// first press reveals the setpoint, later ones move it one way for as long as it
+// flashes, and the next time it flashes it moves the other way.
 
 #include <algorithm>
 #include <cstdint>
@@ -52,6 +57,8 @@ static std::mt19937 rng(1);
 static int rnd(int lo, int hi) { return lo + static_cast<int>(rng() % static_cast<uint32_t>(hi - lo + 1)); }
 static bool chance(int percent) { return percent > 0 && rnd(1, 100) <= percent; }
 
+static bool g_single = false;  // one Temp button
+
 static const uint32_t LOOP_MS = 16;
 // Below this the new setpoint was on the display for fewer frames than the
 // firmware's stability filter needs, so no firmware could have noticed it.
@@ -64,6 +71,7 @@ struct Faults {
   int dropout{0};        // % chance per second of 50-2500 ms without frames
   int stray_blank{0};    // % chance per second of a 40-900 ms blank
   int stall{0};          // % chance per second the main loop stalls 50-900 ms
+  enum { ALTERNATES, RANDOM, NEVER_TURNS, TURNS_AT_LIMIT } direction{ALTERNATES};  // one Temp button
   bool economy{false};   // idle display alternates Ec / water
   bool economy_blank{false};  // ... with a 200 ms blank between them
 };
@@ -79,6 +87,7 @@ struct Panel {
   int pending{0};
   uint32_t pending_at{0};
   int presses{0}, lowest, highest;
+  int single_dir{-1};  // one Temp button: which way this session moves
   int lights{0}, jets{0}, mode_changes{0};
   uint32_t blank_until{0}, silent_until{0};
   bool blanking{false}, silent{false};
@@ -107,12 +116,16 @@ struct Panel {
         if (!chance(faults.lost_wake)) {
           set_mode = true;
           last_press = g_now;
+          if (faults.direction == Faults::RANDOM) single_dir = rnd(0, 1) ? 1 : -1;
+          else if (faults.direction != Faults::NEVER_TURNS) single_dir = -single_dir;
         }
       } else {
         last_press = g_now;
         if (!chance(faults.lost_press)) {
           const int before = setpoint;
-          setpoint += dir * (chance(faults.double_step) ? 2 : 1);
+          if (g_single && faults.direction == Faults::TURNS_AT_LIMIT &&
+              setpoint == (single_dir > 0 ? 104 : 80)) single_dir = -single_dir;
+          setpoint += (g_single ? single_dir : dir) * (chance(faults.double_step) ? 2 : 1);
           setpoint = std::max(80, std::min(104, setpoint));
           if (setpoint != before) visible_ms = 0;
           lowest = std::min(lowest, setpoint);
@@ -165,7 +178,7 @@ struct Panel {
 
 // The firmware side. Destroying and recreating it is a reboot.
 struct Firmware {
-  InternalGPIOPin up, down, light, jets, clock_pin, data_pin;
+  InternalGPIOPin up, down, temp, light, jets, clock_pin, data_pin;
   number::Number number;
   text_sensor::TextSensor phase, result;
   sensor::Sensor detected, water;
@@ -179,6 +192,9 @@ struct Firmware {
     down.on_write = [&panel](bool v) {
       if (v) panel.press(-1);
     };
+    temp.on_write = [&panel](bool v) {
+      if (v) panel.press(+1);  // the panel picks the direction
+    };
     light.on_write = [&panel](bool v) {
       if (v) panel.other_button(panel.lights);
     };
@@ -188,8 +204,12 @@ struct Firmware {
     number.state = NAN;
     detected.state = NAN;
     water.state = NAN;
-    injector.set_temp_up_pin(&up);
-    injector.set_temp_down_pin(&down);
+    if (g_single) {
+      injector.set_temp_pin(&temp);
+    } else {
+      injector.set_temp_up_pin(&up);
+      injector.set_temp_down_pin(&down);
+    }
     injector.set_light_pin(&light);
     injector.set_jets_pin(&jets);
     injector.set_injection_phase_sensor(&phase);
@@ -282,6 +302,8 @@ static int run_script() {
     if (!(in >> op)) continue;
     if (op == "clock") {
       in >> g_now;
+    } else if (op == "single") {
+      g_single = true;
     } else if (op == "panel") {
       int sp, water;
       in >> sp >> water;
@@ -297,6 +319,10 @@ static int run_script() {
       else if (key == "reg") s->panel.reg_ms = v;
       else if (key == "water") s->panel.water = v;
       else if (key == "lost_press") s->panel.faults.lost_press = v;
+      else if (key == "next_dir") s->panel.single_dir = -v;
+      else if (key == "never_turns") s->panel.faults.direction = Faults::NEVER_TURNS, s->panel.single_dir = v;
+      else if (key == "hold") s->panel.hold_ms = v;
+      else if (key == "stall") s->stalled = true, s->stalled_until = g_now + v;
       else if (key == "economy") s->panel.faults.economy = v != 0;
       else if (key == "economy_blank") s->panel.faults.economy_blank = v != 0;
       else return 2;
@@ -328,6 +354,10 @@ static int run_script() {
       s->fw->injector.press_once(dir == "up");
     } else if (op == "light") {
       s->fw->display.press_light();
+    } else if (op == "temp") {
+      s->fw->display.press_temp();
+    } else if (op == "refresh") {
+      s->fw->injector.refresh();
     } else if (op == "jets") {
       s->fw->display.press_jets();
     } else if (op == "silent") {  // no frames for a while
@@ -354,7 +384,7 @@ struct Tally {
   int worst{0}, max_presses{0};
   uint32_t max_ms{0};
 
-  void add(Sim &s, int start, int target, int slack, uint32_t ms) {
+  void add(Sim &s, int start, int target, int slack, uint32_t ms, int slack_up = 0) {
     runs++;
     const bool ok = s.ok();
     if (ok && s.panel.setpoint != target) (s.panel.visible_ms < VISIBLE_MS ? invisible : false_success)++;
@@ -362,7 +392,7 @@ struct Tally {
     if (s.panel.setpoint != target) wrong_final++;
     if (s.fw->injector.is_busy()) stuck++;
     const int out = std::max(std::min(start, target) - slack - s.panel.lowest,
-                             s.panel.highest - std::max(start, target));
+                             s.panel.highest - std::max(start, target) - slack_up);
     if (out > 0) out_of_range++;
     worst = std::max(worst, out);
     max_presses = std::max(max_presses, s.panel.presses);
@@ -382,7 +412,9 @@ static void sweep(bool known, int phase_step) {
       for (int water : {88, 90, 100, 102, 103, 104})
         for (int reg : {20, 70, 150, 250})
           for (int phase = 0; phase < 1000; phase += phase_step) {
+            for (int first_dir : g_single ? std::vector<int>{1, -1} : std::vector<int>{0}) {
             Sim s(sp, water);
+            if (g_single) s.panel.single_dir = -first_dir;
             s.panel.reg_ms = reg;
             s.panel.phase = phase;
             s.run(3500);
@@ -394,7 +426,9 @@ static void sweep(bool known, int phase_step) {
             }
             s.command(target);
             const uint32_t ms = s.wait();
-            t.add(s, sp, target, known ? 0 : 1, ms);
+            // One Temp button: the first try may go 1F the wrong way
+            t.add(s, sp, target, known && !g_single ? 0 : 1, ms, g_single ? 1 : 0);
+            }
           }
   t.print();
 }
@@ -413,6 +447,9 @@ static int fuzz(int n, const std::string &fault) {
   else if (fault == "economy") f.economy = true;
   else if (fault == "economy_blank") f.economy = f.economy_blank = true;
   else if (fault == "dead_buttons") f.lost_press = 100;
+  else if (fault == "random_direction") f.direction = Faults::RANDOM;
+  else if (fault == "never_turns") f.direction = Faults::NEVER_TURNS;
+  else if (fault == "turns_at_limit") f.direction = Faults::TURNS_AT_LIMIT;
   else if (fault == "people") people = true;
   else if (fault == "reboots") reboots = true;
   else return 2;
@@ -427,6 +464,7 @@ static int fuzz(int n, const std::string &fault) {
     s.panel.hold_ms = rnd(3900, 4600);
     s.panel.half_ms = rnd(450, 550);
     s.panel.phase = rnd(0, 999);
+    if (g_single) s.panel.single_dir = rnd(0, 1) ? 1 : -1;
     s.run(rnd(3000, 4500));
     for (int k = 0; k < 4; k++) {
       const int pick = rnd(0, 3);
@@ -449,7 +487,7 @@ static int fuzz(int n, const std::string &fault) {
         continue;
       }
       const uint32_t ms = s.wait();
-      t.add(s, start, std::max(80, std::min(104, target)), 1, ms);
+      t.add(s, start, std::max(80, std::min(104, target)), 1, ms, g_single ? 1 : 0);
       s.run(rnd(0, 1) ? rnd(0, 7000) : rnd(7000, 40000));
     }
   }
@@ -459,6 +497,10 @@ static int fuzz(int n, const std::string &fault) {
 
 int main(int argc, char **argv) {
   const std::string mode = argc > 1 ? argv[1] : "";
+  if (argc > 3 && std::string(argv[argc - 1]) == "single") {
+    g_single = true;
+    argc--;
+  }
   if (mode == "script") return run_script();
   if (mode == "sweep" && (argc == 3 || argc == 4)) {
     const int step = argc == 4 ? std::atoi(argv[3]) : 125;
