@@ -122,6 +122,8 @@ void TublemetryDisplay::loop() {
   if (this->injector_ != nullptr) {
     this->injector_->loop();
   }
+  if (this->light_switch_ != nullptr) this->light_switch_->loop(this->injector_);
+  if (this->circulation_switch_ != nullptr) this->circulation_switch_->loop(this->injector_);
 
   // Copy frame from ISR with interrupts disabled to prevent torn reads
   portDISABLE_INTERRUPTS();
@@ -253,6 +255,8 @@ void TublemetryDisplay::process_frame_(uint32_t frame_bits) {
     this->last_light_ = static_cast<int8_t>(light_on);
     if (this->light_binary_sensor_ != nullptr) this->light_binary_sensor_->publish_state(light_on);
   }
+  if (this->light_switch_ != nullptr) this->light_switch_->feed(light_on, heater_on);
+  if (this->circulation_switch_ != nullptr) this->circulation_switch_->feed(pump_on, heater_on);
 
   if (changed) {
     this->publish_timestamp_();

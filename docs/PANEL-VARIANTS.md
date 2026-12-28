@@ -52,6 +52,8 @@ tublemetry_display:
   `temp_down_pin` yourself. The two ways cannot be combined.
 - **Light and Jets** are pressed with `press_light()` and `press_jets()`; see the
   buttons in `tublemetry-single-temp.yaml`.
+- **On/off switches** for the light and the pump, and what to leave out if you only
+  have two relays: see [Light and Circulation](LIGHT-AND-CIRCULATION.md).
 - The table lives in `esphome/components/tublemetry_display/panel_layout.py`.
 
 ## DIP switches

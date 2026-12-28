@@ -13,6 +13,9 @@
 //   - set mode ends ~4.25 s after the last press
 //   - Light or Jets during set mode ends it and changes a mode (Balboa's guide);
 //     mode_changes counts those, and the firmware must never cause one
+//   - otherwise Light toggles the light, and Jets steps the pump low -> high ->
+//     off (Balboa's guide). While the spa runs the pump itself, high steps back
+//     to low instead of off. The status bits say only on or off
 //
 // Usage:
 //   injector_harness script        read commands from stdin (see run_script)
@@ -42,6 +45,7 @@
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/number/number.h"
 #include "esphome/components/sensor/sensor.h"
+#include "esphome/components/switch/switch.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 
 #define protected public  // the ISR buffer has no public writer
@@ -81,6 +85,13 @@ struct Panel {
   uint32_t reg_ms{70}, half_ms{500}, hold_ms{4250}, phase{0};
   Faults faults;
   bool heater{true};
+  bool light{false};
+  int pump{1};             // 0 off, 1 low, 2 high
+  bool auto_pump{false};   // the spa is running it: filtering or heating
+  int lost_aux{0};         // how many of the next Light or Jets presses are missed
+  uint32_t status_ms{0};   // how long the status bits take to follow
+  uint32_t aux_at{0};
+  uint32_t shown_status{0x04};
 
   bool set_mode{false};
   uint32_t last_press{0};
@@ -102,13 +113,26 @@ struct Panel {
   }
   void other_button(int &count) {
     count++;
+    if (lost_aux > 0) {
+      lost_aux--;
+      return;
+    }
     if (set_mode || pending != 0) {
       mode_changes++;
       set_mode = false;
       pending = 0;
+      return;
     }
+    if (&count == &lights) light = !light;
+    else pump = pump == 2 ? (auto_pump ? 1 : 0) : pump + 1;
+    aux_at = g_now;
+  }
+  void set_auto(bool on) {
+    auto_pump = on;
+    pump = on ? std::max(pump, 1) : 0;
   }
   void tick() {
+    if (g_now - aux_at >= status_ms) shown_status = (pump > 0 ? 0x04 : 0) | (light ? 0x02 : 0);
     if (pending != 0 && static_cast<int32_t>(g_now - pending_at) >= 0) {
       const int dir = pending;
       pending = 0;
@@ -172,7 +196,7 @@ struct Panel {
         }
     }
     if (heater) seg[0] |= P1_HEATER_BIT;
-    return (seg[0] << 17) | (seg[1] << 10) | (seg[2] << 3) | 0x04;  // pump on
+    return (seg[0] << 17) | (seg[1] << 10) | (seg[2] << 3) | shown_status;
   }
 };
 
@@ -184,6 +208,7 @@ struct Firmware {
   sensor::Sensor detected, water;
   ButtonInjector injector;
   TublemetryDisplay display;
+  PanelSwitch light_switch, circulation;
 
   explicit Firmware(Panel &panel) {
     up.on_write = [&panel](bool v) {
@@ -218,6 +243,8 @@ struct Firmware {
     display.set_clock_pin(&clock_pin);
     display.set_data_pin(&data_pin);
     display.set_button_injector(&injector);
+    display.set_light_switch(&light_switch);
+    display.set_circulation_switch(&circulation);
     display.set_detected_setpoint_sensor(&detected);
     display.set_temperature_sensor(&water);
     display.setup();
@@ -289,7 +316,11 @@ static void report(Sim &s, uint32_t ms) {
             << " detected=" << s.fw->detected.state << " water=" << s.fw->water.state << " presses=" << s.panel.presses
             << " lowest=" << s.panel.lowest << " highest=" << s.panel.highest << " blanks=" << s.blanks
             << " lights=" << s.panel.lights << " jets=" << s.panel.jets << " mode_changes=" << s.panel.mode_changes
-            << " visible_ms=" << s.panel.visible_ms << " busy=" << s.fw->injector.is_busy() << " ms=" << ms << " phases=" << p.str() << "\n";
+            << " light=" << s.panel.light << " pump=" << s.panel.pump
+            << " sw_light=" << (s.fw->light_switch.publishes ? s.fw->light_switch.state : -1)
+            << " sw_circ=" << (s.fw->circulation.publishes ? s.fw->circulation.state : -1)
+            << " circ_changes=" << s.fw->circulation.publishes
+            << " sw_busy=" << (s.fw->light_switch.is_busy() || s.fw->circulation.is_busy()) << " visible_ms=" << s.panel.visible_ms << " busy=" << s.fw->injector.is_busy() << " ms=" << ms << " phases=" << p.str() << "\n";
 }
 
 // One command per line; see the Python tests for use.
@@ -323,6 +354,11 @@ static int run_script() {
       else if (key == "never_turns") s->panel.faults.direction = Faults::NEVER_TURNS, s->panel.single_dir = v;
       else if (key == "hold") s->panel.hold_ms = v;
       else if (key == "stall") s->stalled = true, s->stalled_until = g_now + v;
+      else if (key == "heater") s->panel.heater = v != 0;
+      else if (key == "pump") s->panel.pump = v;
+      else if (key == "auto") s->panel.set_auto(v != 0);
+      else if (key == "lost_aux") s->panel.lost_aux = v;
+      else if (key == "status_ms") s->panel.status_ms = v;
       else if (key == "economy") s->panel.faults.economy = v != 0;
       else if (key == "economy_blank") s->panel.faults.economy_blank = v != 0;
       else return 2;
@@ -360,6 +396,14 @@ static int run_script() {
       s->fw->injector.refresh();
     } else if (op == "jets") {
       s->fw->display.press_jets();
+    } else if (op == "circ" || op == "lamp") {  // the Home Assistant switches
+      std::string to;
+      in >> to;
+      (op == "circ" ? s->fw->circulation : s->fw->light_switch).control(to == "on");
+    } else if (op == "panel_jets") {  // someone at the panel
+      s->panel.other_button(s->panel.jets);
+    } else if (op == "panel_light") {
+      s->panel.other_button(s->panel.lights);
     } else if (op == "silent") {  // no frames for a while
       uint32_t ms;
       in >> ms;

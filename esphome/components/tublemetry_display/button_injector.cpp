@@ -156,15 +156,10 @@ void ButtonInjector::press_once(PanelButton button) {
     ESP_LOGW(TAG, "Cannot press %s — this panel has no pin for it", name);
     return;
   }
-  for (WaitingPress &press : this->waiting_presses_) {
-    if (press.button == button) {  // Light or Jets: loop_waiting_presses_() takes it from here
-      if (!press.waiting) {
-        press.waiting = true;
-        press.since_ms = millis();
-        ESP_LOGI(TAG, "%s press requested", name);
-      }
-      return;
-    }
+  if (WaitingPress *press = this->waiting_press_(button)) {
+    this->request_press(button);
+    press->keep = true;
+    return;
   }
   if (this->is_busy()) {
     ESP_LOGW(TAG, "Cannot press %s — sequence in progress (phase: %s)", name, phase_to_string(this->phase_));
@@ -174,6 +169,50 @@ void ButtonInjector::press_once(PanelButton button) {
   this->forget_setpoint_();  // test press changes real setpoint — probe on next sequence
   ESP_LOGI(TAG, "Test press: %s (setpoint cache cleared)", name);
   this->transition_to_(InjectorPhase::TEST_PRESS);
+}
+
+ButtonInjector::WaitingPress *ButtonInjector::waiting_press_(PanelButton button) {
+  for (WaitingPress &press : this->waiting_presses_) {
+    if (press.button == button) return &press;
+  }
+  return nullptr;  // a Temp button: those never wait
+}
+
+const ButtonInjector::WaitingPress *ButtonInjector::waiting_press_(PanelButton button) const {
+  return const_cast<ButtonInjector *>(this)->waiting_press_(button);
+}
+
+bool ButtonInjector::request_press(PanelButton button) {
+  WaitingPress *press = this->waiting_press_(button);
+  if (press == nullptr || this->pin_for_(button) == nullptr) {
+    ESP_LOGW(TAG, "Cannot press %s — this panel has no pin for it", button_to_string(button));
+    return false;
+  }
+  if (!press->waiting) {  // loop_waiting_presses_() takes it from here
+    press->waiting = true;
+    press->keep = false;
+    press->since_ms = millis();
+    ESP_LOGI(TAG, "%s press requested", button_to_string(button));
+  }
+  return true;
+}
+
+void ButtonInjector::cancel_press(PanelButton button) {
+  WaitingPress *press = this->waiting_press_(button);
+  if (press != nullptr && press->waiting && !press->keep) {
+    press->waiting = false;
+    ESP_LOGI(TAG, "%s press no longer needed", button_to_string(button));
+  }
+}
+
+bool ButtonInjector::press_waiting(PanelButton button) const {
+  const WaitingPress *press = this->waiting_press_(button);
+  return press != nullptr && press->waiting;
+}
+
+uint32_t ButtonInjector::press_count(PanelButton button) const {
+  const WaitingPress *press = this->waiting_press_(button);
+  return press != nullptr ? press->count : 0;
 }
 
 // --- Refresh (net-zero keepalive) ---
@@ -558,13 +597,16 @@ void ButtonInjector::loop_button_press_() {
     }
   } else {
     if (elapsed >= this->inter_press_delay_ms_) {
-      // Someone may have pressed Temp on the panel since the press was accepted
-      if (this->phase_ == InjectorPhase::BUTTON_PRESS && !this->panel_quiet_()) {
-        this->transition_to_(InjectorPhase::IDLE);  // still waiting, so it is tried again
-        return;
-      }
-      for (WaitingPress &press : this->waiting_presses_) {
-        if (press.button == this->press_button_) press.waiting = false;
+      if (this->phase_ == InjectorPhase::BUTTON_PRESS) {
+        WaitingPress *press = this->waiting_press_(this->press_button_);
+        // Taken back, or someone pressed Temp on the panel since it was accepted.
+        // In that case it is still waiting, so it is tried again.
+        if (!press->waiting || !this->panel_quiet_()) {
+          this->transition_to_(InjectorPhase::IDLE);
+          return;
+        }
+        press->waiting = false;
+        press->count++;
       }
       this->press_pin_(pin);
       this->pin_active_ = true;

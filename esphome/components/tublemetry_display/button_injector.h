@@ -117,6 +117,16 @@ class ButtonInjector {
   /// AUX_WAIT_MS. Asking again for a button that is still waiting changes nothing.
   void press_once(PanelButton button);
 
+  /// For the Light and Jets switches: the same waiting press, which can still be
+  /// taken back. Returns false if this panel has no pin for it.
+  bool request_press(PanelButton button);
+  /// Take back a request_press() that is still waiting. A press that press_once()
+  /// also asked for stays.
+  void cancel_press(PanelButton button);
+  bool press_waiting(PanelButton button) const;
+  /// Light or Jets presses made since boot.
+  uint32_t press_count(PanelButton button) const;
+
   /// Fire a net-zero two-press sequence (down then up) to force the display to flash
   /// the current setpoint. Rejected if busy or not configured. Does NOT modify
   /// known_setpoint_. Use for auto-refresh keepalive.
@@ -244,6 +254,8 @@ class ButtonInjector {
     PanelButton button;
     bool waiting{false};
     uint32_t since_ms{0};
+    bool keep{false};  // asked for by press_once(): cancel_press() leaves it alone
+    uint32_t count{0};
   };
   WaitingPress waiting_presses_[2]{{PanelButton::LIGHT}, {PanelButton::JETS}};
   float queued_target_{NAN};       // temperature asked for during a Light or Jets press
@@ -302,6 +314,8 @@ class ButtonInjector {
   void loop_button_press_();
   void loop_refreshing_();
   GPIOPin *pin_for_(PanelButton button) const;
+  WaitingPress *waiting_press_(PanelButton button);
+  const WaitingPress *waiting_press_(PanelButton button) const;
   bool panel_quiet_() const;
   void press_pin_(GPIOPin *pin);
   void release_pin_(GPIOPin *pin);

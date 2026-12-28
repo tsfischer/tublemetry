@@ -68,6 +68,9 @@ The VS300FL4 does **not** use RS-485, BWA framing, or any documented Balboa prot
 > **This pinout is for panels with separate Temp Up and Temp Down buttons.** With a
 > single Temp button, pins 2, 3, 7 and 8 do different things. See
 > [Panel Variants](docs/PANEL-VARIANTS.md).
+>
+> For on/off control of the light and pump, see
+> [Light and Circulation Switches](docs/LIGHT-AND-CIRCULATION.md).
 
 | RJ45 Pin | T568B Color | Signal |
 |----------|-------------|--------|

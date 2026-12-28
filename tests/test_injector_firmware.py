@@ -64,6 +64,7 @@ def harness(tmp_path_factory) -> Path:
          f"-I{FIRMWARE_TESTS / 'stubs'}", f"-I{COMPONENT}",
          str(FIRMWARE_TESTS / "injector_harness.cpp"),
          str(COMPONENT / "button_injector.cpp"),
+         str(COMPONENT / "panel_switch.cpp"),
          str(COMPONENT / "tublemetry_display.cpp"),
          "-o", str(out)],
         check=True, capture_output=True, text=True,

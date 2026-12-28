@@ -7,6 +7,7 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "button_injector.h"
+#include "panel_switch.h"
 #include "water_temp_gate.h"
 #include "frame_decode.h"
 
@@ -73,6 +74,10 @@ class TublemetryDisplay : public Component {
   void set_pump_binary_sensor(binary_sensor::BinarySensor *s) { this->pump_binary_sensor_ = s; }
   void set_light_binary_sensor(binary_sensor::BinarySensor *s) { this->light_binary_sensor_ = s; }
 
+  // On/off switches (called from Python codegen)
+  void set_light_switch(PanelSwitch *s) { this->light_switch_ = s; s->set_button(PanelButton::LIGHT); }
+  void set_circulation_switch(PanelSwitch *s) { this->circulation_switch_ = s; s->set_button(PanelButton::JETS); }
+
   // ISR handler (must be public for static trampoline)
   void IRAM_ATTR clock_isr_();
 
@@ -130,6 +135,9 @@ class TublemetryDisplay : public Component {
   binary_sensor::BinarySensor *heater_binary_sensor_{nullptr};
   binary_sensor::BinarySensor *pump_binary_sensor_{nullptr};
   binary_sensor::BinarySensor *light_binary_sensor_{nullptr};
+  // Switches (optional — nullptr if not configured)
+  PanelSwitch *light_switch_{nullptr};
+  PanelSwitch *circulation_switch_{nullptr};
   // Last-state tracking for publish-on-change (-1 = uninitialized)
   int8_t last_heater_{-1};
   int8_t last_pump_{-1};

@@ -18,7 +18,7 @@ from .panel_layout import PANEL_LAYOUTS
 
 CODEOWNERS = ["@tublemetry"]
 DEPENDENCIES = []
-AUTO_LOAD = ["sensor", "text_sensor", "number", "binary_sensor"]
+AUTO_LOAD = ["sensor", "text_sensor", "number", "binary_sensor", "switch"]
 
 MULTI_CONF = False
 

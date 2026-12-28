@@ -92,6 +92,18 @@ button:
     on_press:
       - lambda: id(hot_tub_display).press_temp();
 
+# --- Switches ---
+# They show what the spa is doing, including when it runs the pump by itself.
+# Circulation is low speed; use the Jets button for high. Turning it off can take
+# two presses, with a moment of high in between. See docs/LIGHT-AND-CIRCULATION.md.
+switch:
+  - platform: tublemetry_display
+    tublemetry_id: hot_tub_display
+    light:
+      name: "Hot Tub Light"
+    circulation:
+      name: "Hot Tub Circulation"
+
 # --- Binary Sensors ---
 binary_sensor:
   - platform: status
