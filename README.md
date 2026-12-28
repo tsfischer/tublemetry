@@ -1,6 +1,6 @@
 # Tublemetry
 
-ESPHome-based hot tub automation for Balboa VS300FL4 controllers. Reads the topside panel display via synchronous clock+data protocol and exposes water temperature as a Home Assistant climate entity.
+ESPHome-based hot tub automation for Balboa VS300FL4 controllers. Reads the topside panel display via synchronous clock+data protocol and exposes water temperature and setpoint control to Home Assistant.
 
 This is the first published automation for the Balboa VS-series board family. The VS300FL4 (PCB: VS500Z) uses a synchronous clock+data protocol that is completely different from the BWA Wi-Fi protocol used by newer BP-series boards.
 
@@ -115,7 +115,7 @@ Confirmed via logic analyzer ladder capture (temperatures 86-105F + mode display
 | 0x4F | E | a,d,e,f,g | Ec (economy mode) |
 | 0x0D | c | d,e,g | Ec (economy mode) |
 | 0x0E | L | d,e,f | SL (sleep mode) |
-| 0x0F | t | d,e,f,g | St (standby mode) |
+| 0x0F | t | d,e,f,g | St (standard mode; the firmware reports it as `standby`) |
 
 Segment mapping: `bit6=a, bit5=b, bit4=c, bit3=d, bit2=e, bit1=f, bit0=g`
 
@@ -198,9 +198,10 @@ The setpoint cache is invalidated on reboot, triggering a single probe press on 
    uv run esphome run esphome/tublemetry.yaml
    ```
 4. The device will appear in Home Assistant with:
-   - **Climate entity**: "Hot Tub" -- shows current water temperature
-   - **Text sensors**: display string, raw hex, display state, digit values (diagnostic)
-   - **Sensor**: decode confidence percentage (diagnostic)
+   - **Hot Tub Temperature**: current water temperature
+   - **Hot Tub Setpoint**: set the target temperature; **Hot Tub Detected Setpoint** shows what the spa is actually set to
+   - **Hot Tub Heater**, **Pump** and **Light**: on/off, as the panel reports them
+   - **Diagnostics**: display string, display state, raw hex, decode confidence, last command result and others
 
 ### Python Tools (for protocol analysis)
 
@@ -212,10 +213,10 @@ uv sync
 uv run pytest tests/ -v
 
 # Decode a logic analyzer capture (sigrok CSV export)
-uv run python 485/scripts/decode_clockdata_v2.py capture.csv
+uv run python protocol/scripts/decode_clockdata_v2.py capture.csv
 
 # Interactive ladder capture with sigrok-cli
-uv run python 485/scripts/ladder_sigrok.py
+uv run python protocol/scripts/ladder_sigrok.py
 ```
 
 ## Project Status

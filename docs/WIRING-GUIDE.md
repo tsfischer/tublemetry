@@ -65,10 +65,10 @@ Total bulk capacitance: 540µF. Place all three caps as close to the ESP32 VIN/G
 ### 2. Ground
 
 ```
-RJ45 Pin 4 (Blue) ──────── B0505S-1W Vin- (and ESP32 GND bus)
+RJ45 Pin 4 (Blue) ──────── ESP32 GND
 ```
 
-Pin 4 is the common ground reference for the entire circuit. It connects to B0505S-1W Vin- and to the ESP32 GND rail (which is also Vout-). One wire at the terminal block, then split.
+Pin 4 is the common ground reference for the entire circuit. The voltage dividers, capacitor - legs and photorelay LEDs all return to it.
 
 ### 3. Display Reading — Voltage Dividers (5V → 3.3V)
 
@@ -105,7 +105,7 @@ Pin 5 (Data) ───┤├──┬── GPIO17 (data_pin)
 
 ### 4. Button Injection — Photorelays (AQY212EH)
 
-Each photorelay acts as a normally-open switch between the B0505S-1W Vout+ rail and the button line. When the ESP32 drives the GPIO high, the internal LED turns on, the photorelay closes, and the voltage jump on the button line registers as a button press.
+Each photorelay acts as a normally-open switch between +5V (RJ45 Pin 1) and the button line. When the ESP32 drives the GPIO high, the internal LED turns on, the photorelay closes, and the voltage jump on the button line registers as a button press.
 
 
 **AQY212EH pinout (DIP-4):**
@@ -145,7 +145,7 @@ GPIO19 ──────────┤├──── Pin 1 (LED +)
 
 **How it simulates a button press:**
 - Idle: button line sits at ~2.3V (pulled by controller's ADC circuit)
-- Press: photorelay closes, connecting Vout+ (~5V) to button line → voltage jumps to ~4.7V
+- Press: photorelay closes, connecting +5V to the button line → voltage jumps to ~4.7V
 - Controller's ADC reads the voltage spike as a button press
 
 ## ESP32 GPIO Summary
@@ -169,8 +169,8 @@ Run through this BEFORE connecting to the tub:
 - [ ] **Voltage dividers built:** both tested with multimeter — 5V input → 3.0–3.5V output
 - [ ] **Clock divider connected:** RJ45 Pin 6 → divider → GPIO16
 - [ ] **Data divider connected:** RJ45 Pin 5 → divider → GPIO17
-- [ ] **Photorelay A wired:** GPIO18 → 330Ω → LED+ (pin 1), LED- (pin 2) → GND, switch pin 3 → Vout+, switch pin 4 → RJ45 Pin 8 (Temp Down)
-- [ ] **Photorelay B wired:** GPIO19 → 330Ω → LED+ (pin 1), LED- (pin 2) → GND, switch pin 3 → Vout+, switch pin 4 → RJ45 Pin 2 (Temp Up)
+- [ ] **Photorelay A wired:** GPIO18 → 330Ω → LED+ (pin 1), LED- (pin 2) → GND, switch pin 3 → RJ45 Pin 1 (+5V), switch pin 4 → RJ45 Pin 8 (Temp Down)
+- [ ] **Photorelay B wired:** GPIO19 → 330Ω → LED+ (pin 1), LED- (pin 2) → GND, switch pin 3 → RJ45 Pin 1 (+5V), switch pin 4 → RJ45 Pin 2 (Temp Up)
 - [ ] **No shorts:** continuity between Pin 1 and Pin 4 should be open
 - [ ] **No crossed wires:** clock → GPIO16 (not 17), data → GPIO17 (not 16)
 - [ ] **Topside panel still works:** with just the T-splitter and terminal blocks (no ESP32), panel displays normally
@@ -178,31 +178,35 @@ Run through this BEFORE connecting to the tub:
 ## Verification Steps (After Power-On)
 
 ### Step 1: Display Reading
-Watch the serial log or HA for:
-```
-[I][tublemetry_display] Temperature: 104 F
-```
-If you see temperature readings, display decoding works.
+In HA, **Hot Tub Display** should match the panel, and **Hot Tub Temperature** should show the water temperature.
 
-If you see `Unknown 7-segment byte: 0xNN`, the voltage divider output may be noisy or the clock/data pins are swapped.
+To watch it in the log, set `level: DEBUG` under `logger:` and flash again. At the default `INFO` level these lines are left out:
+```
+[D][tublemetry_display]: Display: '104' (raw: ..., frame #1234)
+[D][tublemetry_display]: Water temperature: 104F
+```
+
+If you see `Frame checksum failed` or `Partial frame dropped`, the voltage divider output may be noisy or the clock/data pins are swapped.
 
 ### Step 2: Button Injection
-In HA, set the climate entity target temperature to something different (e.g., 99°F). Watch the serial log for:
+In HA, set **Hot Tub Setpoint** to something different (e.g., 99°F). Watch the serial log for:
 ```
-[I][button_injector] Starting sequence: target 99F — 25 down + 19 up presses
-[I][button_injector] Verified: display shows 99F — sequence successful
+[I][button_injector]: Starting sequence #1: target 99F — probing setpoint
+[I][button_injector]: Probed setpoint: 104F (flash after probe press)
+[I][button_injector]: Adjusting: 5 down-presses from 104F to 99F
+[I][button_injector]: Verified: confirmed setpoint 99F == target -- success
 ```
 Watch the topside panel — the display should flash as the setpoint changes.
 
 ### Step 3: Closed-Loop Verification
-After a button sequence completes, the display should show the new setpoint briefly, then return to showing actual water temperature. The climate entity in HA should show both current temp and target temp.
+After a button sequence completes, the display should show the new setpoint briefly, then return to showing actual water temperature. In HA, **Hot Tub Detected Setpoint** should show the new setpoint and **Hot Tub Temperature** the water.
 
 ## Troubleshooting
 
 | Symptom | Likely Cause | Fix |
 |---------|-------------|-----|
 | No display data (all sensors blank) | Clock/data not connected or swapped | Check GPIO16=clock, GPIO17=data. Check voltage divider output with multimeter |
-| `Unknown 7-segment byte` warnings | Signal noise or incorrect voltage level | Check divider output is 3.0-3.5V. Try shorter wires. |
+| `Frame checksum failed` or `Partial frame dropped` in the log | Signal noise or incorrect voltage level | Check divider output is 3.0-3.5V. Try shorter wires. |
 | Display shows garbage after connecting | ESP32 loading the signal lines | Check voltage dividers are correct — direct 5V to GPIO will also cause this |
 | Phantom button presses | Noise on button lines or wrong photorelay wiring | Verify photorelays are fully open when GPIO is LOW. Check for stray connections |
 | Button press has no effect | Wrong RJ45 pin, photorelay not switching | Verify pin 2=Temp Up, pin 8=Temp Down. Check LED resistor. Test photorelay with multimeter (resistance across pins 3-4 should drop when GPIO is driven high) |
