@@ -26,22 +26,49 @@
                       └─────────┘
 ```
 
-## RJ45 Pinout (Confirmed)
+If your board has a spare J2 jack, you may be able to tap there and leave the panel in
+J1, with no splitter. That worked on the VS500Z measured in
+[Panel Variants](PANEL-VARIANTS.md#measurements-single-temp-vs500z). Measure J2 on your
+own board first.
 
-> **This pinout is for panels with separate Temp Up and Temp Down buttons.** With a
-> single Temp button, pins 2, 3, 7 and 8 do different things. See
-> [Panel Variants](PANEL-VARIANTS.md).
+## Which relays do I need?
 
-| Pin | Color        | Function      | ESP32 Connection                    |
-|-----|-------------|---------------|--------------------------------------|
-| 1   | Orange/White | **+5V Power** | → ESP32 VIN + photorelay commons    |
-| 2   | Orange       | **Temp Up**   | → Photorelay B switch out → GPIO19  |
-| 3   | Green/White  | Lights        | (not used)                          |
-| 4   | Blue         | **Ground**    | → ESP32 GND                         |
-| 5   | Blue/White   | **Data**      | → Voltage divider → GPIO17          |
-| 6   | Green        | **Clock**     | → Voltage divider → GPIO16          |
-| 7   | Brown/White  | Jets          | (not used)                          |
-| 8   | Brown        | **Temp Down** | → Photorelay A switch out → GPIO18  |
+**Count the temperature buttons on your panel first.** The four button wires change
+function between the two layouts. See [Panel Variants](PANEL-VARIANTS.md).
+
+| | Separate Up and Down | Single Temp button |
+|---|---|---|
+| Config file | `tublemetry.yaml` | `tublemetry-single-temp.yaml` |
+| Read the display only | No relays | No relays |
+| Change the temperature | A and B | A |
+| Light (**optional**) | C | B |
+| Jets (**optional**) | D | C |
+
+**The Light and Jets relays are optional.** Temperature control works without them.
+If you leave one out, remove its button and switch from your config, so that Home
+Assistant doesn't show a control that does nothing. You can add it later without
+changing the rest of the circuit. The Circulation switch works by pressing Jets, so it
+needs the Jets relay.
+
+`tublemetry.yaml` has no Light or Jets controls. To add them with separate Up and Down
+buttons, see [Light and Circulation](LIGHT-AND-CIRCULATION.md#setup).
+
+## RJ45 Pinout
+
+| Pin | Color | Up + Down buttons | Single Temp button | Connects to |
+|-----|-------|-------------------|--------------------|-------------|
+| 1 | Orange/White | **+5V Power** | **+5V Power** | ESP32 VIN and all photorelay commons |
+| 2 | Orange | **Temp Up** | Light (optional) | Photorelay B, from GPIO19 |
+| 3 | Green/White | Lights (optional) | Jets (optional) | Photorelay C, from GPIO21 |
+| 4 | Blue | **Ground** | **Ground** | ESP32 GND |
+| 5 | Blue/White | **Data** | **Data** | Voltage divider, then GPIO17 |
+| 6 | Green | **Clock** | **Clock** | Voltage divider, then GPIO16 |
+| 7 | Brown/White | Jets (optional) | Not used | Photorelay D, from GPIO22 |
+| 8 | Brown | **Temp Down** | **Temp** | Photorelay A, from GPIO18 |
+
+Each relay always goes to the same pin. Only the button it presses changes, and the
+config sets which: `temp_buttons` in `tublemetry-single-temp.yaml`, or `temp_up_pin` and
+`temp_down_pin` in `tublemetry.yaml`.
 
 ## Wiring Sections
 
@@ -117,25 +144,23 @@ Each photorelay acts as a normally-open switch between +5V (RJ45 Pin 1) and the 
         └──────┘
 ```
 
-**Temp Down photorelay (A):**
-```
-                   330Ω         AQY212EH
-GPIO18 ──────────┤├──── Pin 1 (LED +)
-                         Pin 2 (LED -) ──── GND
+Every photorelay is wired the same way. Build only the ones you need:
 
-                         Pin 3 ──── RJ45 Pin 1 (+5V)
-                         Pin 4 ──── RJ45 Pin 8 (Temp Down, Brown)
+```
+              330Ω         AQY212EH
+GPIO ────────┤├──── Pin 1 (LED +)
+                    Pin 2 (LED -) ──── GND
+
+                    Pin 3 ──── RJ45 Pin 1 (+5V)
+                    Pin 4 ──── RJ45 button pin
 ```
 
-**Temp Up photorelay (B):**
-```
-                   330Ω         AQY212EH
-GPIO19 ──────────┤├──── Pin 1 (LED +)
-                         Pin 2 (LED -) ──── GND
-
-                         Pin 3 ──── RJ45 Pin 1 (+5V)
-                         Pin 4 ──── RJ45 Pin 2 (Temp Up, Orange)
-```
+| Photorelay | GPIO | RJ45 button pin | Up + Down buttons | Single Temp button |
+|------------|------|-----------------|-------------------|--------------------|
+| A | GPIO18 | 8 (Brown) | Temp Down | Temp |
+| B | GPIO19 | 2 (Orange) | Temp Up | Light (optional) |
+| C | GPIO21 | 3 (Green/White) | Lights (optional) | Jets (optional) |
+| D | GPIO22 | 7 (Brown/White) | Jets (optional) | Not used |
 
 **LED resistor calculation:**
 - ESP32 GPIO output: 3.3V
@@ -144,8 +169,8 @@ GPIO19 ──────────┤├──── Pin 1 (LED +)
 - R = (3.3V - 1.2V) / 5mA = **420Ω** → use 330Ω (6.4mA, well within 50mA max)
 
 **How it simulates a button press:**
-- Idle: button line sits at ~2.3V (pulled by controller's ADC circuit)
-- Press: photorelay closes, connecting +5V to the button line → voltage jumps to ~4.7V
+- Idle: button line sits at ~2.3V on the VS300FL4 (pulled by controller's ADC circuit), or 0V on the single-Temp VS500Z that was measured
+- Press: photorelay closes, connecting +5V to the button line → voltage jumps to 4.7V or more
 - Controller's ADC reads the voltage spike as a button press
 
 ## ESP32 GPIO Summary
@@ -154,28 +179,40 @@ GPIO19 ──────────┤├──── Pin 1 (LED +)
 |-------|-----------|-------------|---------------------------------------|
 | GPIO16| Input     | Clock       | RJ45 Pin 6 via voltage divider        |
 | GPIO17| Input     | Data        | RJ45 Pin 5 via voltage divider        |
-| GPIO18| Output    | Temp Down   | Photorelay A LED (330Ω)               |
-| GPIO19| Output    | Temp Up     | Photorelay B LED (330Ω)               |
+| GPIO18| Output    | RJ45 Pin 8  | Photorelay A LED (330Ω)               |
+| GPIO19| Output    | RJ45 Pin 2  | Photorelay B LED (330Ω)               |
+| GPIO21| Output    | RJ45 Pin 3  | Photorelay C LED (330Ω), if fitted    |
+| GPIO22| Output    | RJ45 Pin 7  | Photorelay D LED (330Ω), if fitted    |
 | VIN   | Power in  | 5V supply   | RJ45 Pin 1 (+5V)                      |
 | GND   | —         | Common GND  | RJ45 Pin 4                            |
 
 ## Pre-Power Checklist
 
-Run through this BEFORE connecting to the tub:
+Run through this BEFORE connecting to the tub. Turn off the spa's breaker while you
+connect or change wires.
 
+- [ ] **One 5V source only:** never connect USB while RJ45 Pin 1 feeds the ESP32's VIN. To use USB, disconnect the wire from Pin 1 to VIN first
 - [ ] **Power wired:** RJ45 Pin 1 (+5V) → ESP32 VIN, RJ45 Pin 4 (GND) → ESP32 GND
 - [ ] **Bulk caps installed:** 2x 220µF + 1x 100µF in parallel across VIN/GND, + legs to +5V rail
 - [ ] **Rail voltage:** measure ESP32 VIN to GND = 5V ± 0.25V with tub powered on
 - [ ] **Voltage dividers built:** both tested with multimeter — 5V input → 3.0–3.5V output
 - [ ] **Clock divider connected:** RJ45 Pin 6 → divider → GPIO16
 - [ ] **Data divider connected:** RJ45 Pin 5 → divider → GPIO17
-- [ ] **Photorelay A wired:** GPIO18 → 330Ω → LED+ (pin 1), LED- (pin 2) → GND, switch pin 3 → RJ45 Pin 1 (+5V), switch pin 4 → RJ45 Pin 8 (Temp Down)
-- [ ] **Photorelay B wired:** GPIO19 → 330Ω → LED+ (pin 1), LED- (pin 2) → GND, switch pin 3 → RJ45 Pin 1 (+5V), switch pin 4 → RJ45 Pin 2 (Temp Up)
+- [ ] **Each photorelay wired:** GPIO → 330Ω → LED+ (pin 1), LED- (pin 2) → GND, switch pin 3 → RJ45 Pin 1 (+5V), switch pin 4 → its RJ45 button pin
+- [ ] **Relays match the panel:** button pins checked against [Panel Variants](PANEL-VARIANTS.md), and the config file is the one for your panel
+- [ ] **Relays you left out:** their buttons and switches are removed from the config
 - [ ] **No shorts:** continuity between Pin 1 and Pin 4 should be open
 - [ ] **No crossed wires:** clock → GPIO16 (not 17), data → GPIO17 (not 16)
 - [ ] **Topside panel still works:** with just the T-splitter and terminal blocks (no ESP32), panel displays normally
 
 ## Verification Steps (After Power-On)
+
+It's easier to find a mistake if you add one part at a time:
+
+1. Display reading, with only pins 4, 5 and 6 connected and the ESP32 on USB.
+2. One relay at a time. RJ45 Pin 1 can feed the relay commons while the ESP32 is still
+   on USB, as long as it is not connected to VIN.
+3. Power from RJ45 Pin 1, with the capacitors in and USB unplugged.
 
 ### Step 1: Display Reading
 In HA, **Hot Tub Display** should match the panel, and **Hot Tub Temperature** should show the water temperature.
@@ -198,6 +235,15 @@ In HA, set **Hot Tub Setpoint** to something different (e.g., 99°F). Watch the 
 ```
 Watch the topside panel — the display should flash as the setpoint changes.
 
+That log is from a panel with separate Up and Down buttons. With a single Temp button,
+the firmware waits for a steady display first, and logs which way the button is moving
+the setpoint before it sends the rest of the presses. See
+[What the firmware does](PANEL-VARIANTS.md#what-the-firmware-does).
+
+If you fitted the Light and Jets relays, press **Hot Tub Light Button** and **Hot Tub
+Jets Button** once each and check that the spa responds. Then try the switches, using the
+[list of things to confirm](LIGHT-AND-CIRCULATION.md#to-confirm-on-a-real-spa).
+
 ### Step 3: Closed-Loop Verification
 After a button sequence completes, the display should show the new setpoint briefly, then return to showing actual water temperature. In HA, **Hot Tub Detected Setpoint** should show the new setpoint and **Hot Tub Temperature** the water.
 
@@ -209,7 +255,8 @@ After a button sequence completes, the display should show the new setpoint brie
 | `Frame checksum failed` or `Partial frame dropped` in the log | Signal noise or incorrect voltage level | Check divider output is 3.0-3.5V. Try shorter wires. |
 | Display shows garbage after connecting | ESP32 loading the signal lines | Check voltage dividers are correct — direct 5V to GPIO will also cause this |
 | Phantom button presses | Noise on button lines or wrong photorelay wiring | Verify photorelays are fully open when GPIO is LOW. Check for stray connections |
-| Button press has no effect | Wrong RJ45 pin, photorelay not switching | Verify pin 2=Temp Up, pin 8=Temp Down. Check LED resistor. Test photorelay with multimeter (resistance across pins 3-4 should drop when GPIO is driven high) |
+| The wrong button is pressed | Config is for the other panel layout | Count the Temp buttons, then use the matching config file. See [Panel Variants](PANEL-VARIANTS.md) |
+| Button press has no effect | Wrong RJ45 pin, photorelay not switching | Check the button pins for your panel in [the pinout](#rj45-pinout). Check LED resistor. Test photorelay with multimeter (resistance across pins 3-4 should drop when GPIO is driven high) |
 | ESP32 boot loops | Power issue or short | Disconnect all RJ45 wires, verify ESP32 boots on USB alone. Reconnect one section at a time |
 | WiFi disconnects frequently | ESP32 antenna too close to pump motor | Reposition ESP32 or add a small antenna extension |
 
@@ -223,9 +270,13 @@ Fill in as you wire — helps when debugging later:
 | Clock (Pin 6 → divider) | _____________ |
 | Data (Pin 5 → divider) | _____________ |
 | +5V (Pin 1 → ESP32 VIN + relay commons) | _____________ |
-| Temp Up (Pin 2 → relay B) | _____________ |
-| Temp Down (Pin 8 → relay A) | _____________ |
+| Pin 8 → relay A | _____________ |
+| Pin 2 → relay B | _____________ |
+| Pin 3 → relay C (if fitted) | _____________ |
+| Pin 7 → relay D (if fitted) | _____________ |
 | GPIO16 → divider output | _____________ |
 | GPIO17 → divider output | _____________ |
 | GPIO18 → relay A resistor | _____________ |
 | GPIO19 → relay B resistor | _____________ |
+| GPIO21 → relay C resistor (if fitted) | _____________ |
+| GPIO22 → relay D resistor (if fitted) | _____________ |

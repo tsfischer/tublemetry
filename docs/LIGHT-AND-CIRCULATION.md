@@ -96,10 +96,17 @@ switch:
 
 Both are optional and need `temp_buttons`, which sets the button pins.
 
-**Only two relays?** The original build has relays for the Temp buttons only. Leave
-out these switches and the Light and Jets buttons. With `temp_buttons: 2`, the Light
-and Jets pins (GPIO21 and GPIO22) are still set up as outputs, but nothing presses
-them. Configs that list `temp_up_pin` and `temp_down_pin` don't use those pins at all.
+**The Light and Jets relays are optional.** Temperature control works without them, and
+the original build has relays for the Temp buttons only. Leave out the switch and button
+for any relay you don't fit. See
+[Which relays do I need?](WIRING-GUIDE.md#which-relays-do-i-need)
+
+The unused pins are still set up as outputs, but nothing presses them. Configs that list
+`temp_up_pin` and `temp_down_pin` don't use those pins at all.
+
+**Separate Up and Down buttons?** `tublemetry.yaml` has no Light or Jets controls. To add
+them, replace its `temp_up_pin` and `temp_down_pin` lines with `temp_buttons: 2`, then add
+the switches above and copy the Light and Jets buttons from `tublemetry-single-temp.yaml`.
 
 ## To confirm on a real spa
 

@@ -56,10 +56,13 @@ This controller is common in rotomolded spas from Strong Spas, Lifesmart, AquaRe
 ## Hardware
 
 - **ESP32**: WROOM-32 (any dev board)
-- **Connection**: RJ45 T-splitter at J1
+- **Connection**: RJ45 T-splitter at J1, or possibly a spare J2 jack ([measure it first](docs/WIRING-GUIDE.md))
 - **Power**: Pin 1 (+5V) → ESP32 VIN with 540µF bulk capacitance (2x 220µF + 1x 100µF in parallel)
 - **Level shifting**: Voltage divider required on clock and data lines (5V → 3.3V)
-- **Button injection**: 2x AQY212EH photorelays (Temp Down on GPIO18, Temp Up on GPIO19)
+- **Button injection**: AQY212EH photorelays, one per button. Temperature control needs two (Temp Down on GPIO18, Temp Up on GPIO19), or one if your panel has a single Temp button
+- **Light and jets control (optional)**: one more photorelay for each
+
+See the [Wiring Guide](docs/WIRING-GUIDE.md) for the full circuit.
 
 ## Protocol
 
@@ -174,7 +177,7 @@ ESP32 GPIO18 ──> AQY212EH ──> RJ45 Pin 8 (Brown)    -- Temp Down
 ESP32 GPIO19 ──> AQY212EH ──> RJ45 Pin 2 (Orange)   -- Temp Up
 ```
 
-That is the layout with separate Up and Down buttons. For a panel with a single Temp button, see [Panel Variants](docs/PANEL-VARIANTS.md).
+That is the layout with separate Up and Down buttons. For a panel with a single Temp button, see [Panel Variants](docs/PANEL-VARIANTS.md). To add the optional Light and Jets relays, see the [Wiring Guide](docs/WIRING-GUIDE.md#which-relays-do-i-need).
 
 ### Setpoint Strategy (probe + cache)
 
@@ -185,22 +188,25 @@ The firmware uses a two-phase strategy to set the target temperature without a f
 
 The setpoint cache is invalidated on reboot, triggering a single probe press on the next request. The display reading after the probe press is used to determine the exact delta -- no blind sweeping to the floor.
 
+A single Temp button moves the setpoint one way at a time, so the firmware [finds the direction first](docs/PANEL-VARIANTS.md#what-the-firmware-does).
+
 ## Installation
 
 ### ESPHome
 
 1. Copy the `esphome/` directory to your ESPHome config folder
-2. Edit `tublemetry.yaml`:
+2. Pick the config for your panel: `tublemetry.yaml` for separate Up and Down buttons, or `tublemetry-single-temp.yaml` for a single Temp button. Then edit it:
    - Set your WiFi credentials (or use `secrets.yaml`)
    - Adjust `clock_pin` and `data_pin` GPIO numbers for your wiring
 3. Compile and flash:
    ```bash
-   uv run esphome run esphome/tublemetry.yaml
+   uv run esphome run esphome/tublemetry.yaml   # or tublemetry-single-temp.yaml
    ```
 4. The device will appear in Home Assistant with:
    - **Hot Tub Temperature**: current water temperature
    - **Hot Tub Setpoint**: set the target temperature; **Hot Tub Detected Setpoint** shows what the spa is actually set to
    - **Hot Tub Heater**, **Pump** and **Light**: on/off, as the panel reports them
+   - **Hot Tub Light** and **Circulation** switches (single-Temp config; optional): [how they behave](docs/LIGHT-AND-CIRCULATION.md)
    - **Diagnostics**: display string, display state, raw hex, decode confidence, last command result and others
 
 ### Python Tools (for protocol analysis)
@@ -230,6 +236,8 @@ uv run python protocol/scripts/ladder_sigrok.py
 - [x] Closed-loop setpoint control -- probe+cache strategy, display-verified
 - [x] Home Assistant climate entity -- interactive thermostat card
 - [x] TOU automation in Home Assistant
+- [ ] Single Temp button panels -- written and tested against a simulated panel, not yet on a spa
+- [ ] Light and Circulation switches -- same
 - [x] Heating rate tracker (time-to-setpoint vs outdoor temp logging)
 
 ## Related Projects
