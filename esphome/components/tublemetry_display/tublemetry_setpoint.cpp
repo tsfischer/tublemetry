@@ -15,7 +15,7 @@ void TublemetrySetpoint::control(float value) {
     // Pass last_confirmed_setpoint to injector for revert on FAILED
     this->injector_->set_last_confirmed_setpoint(this->last_confirmed_setpoint_);
 
-    if (!this->injector_->request_temperature(value)) {
+    if (!this->injector_->request_temperature_when_settled(value)) {
       ESP_LOGW(TAG, "Setpoint request rejected: %.0fF", value);
       // Request rejected -- publish current state back (no change)
       if (!std::isnan(this->state)) {

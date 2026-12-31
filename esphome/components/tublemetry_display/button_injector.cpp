@@ -85,6 +85,7 @@ bool ButtonInjector::request_temperature(float target) {
 
   if (this->phase_ == InjectorPhase::BUTTON_PRESS && target >= TEMP_FLOOR && target <= TEMP_CEILING) {
     this->queued_target_ = target;  // half a second at most; loop() picks it up
+    this->queued_wait_ms_ = 0;
     return true;
   }
 
@@ -280,8 +281,19 @@ void ButtonInjector::start_adjusting_(float from_setpoint) {
 
 // --- Main loop ---
 
+bool ButtonInjector::request_temperature_when_settled(float target) {
+  if (!this->is_configured() || target < TEMP_FLOOR || target > TEMP_CEILING) {
+    return this->request_temperature(target);  // refuses it, and logs why
+  }
+  this->queued_target_ = target;
+  this->queued_ms_ = millis();
+  this->queued_wait_ms_ = SETTLE_MS;
+  return true;
+}
+
 void ButtonInjector::loop() {
-  if (this->phase_ == InjectorPhase::IDLE && !std::isnan(this->queued_target_)) {
+  if (this->phase_ == InjectorPhase::IDLE && this->temperature_waiting() &&
+      millis() - this->queued_ms_ >= this->queued_wait_ms_) {
     const float target = this->queued_target_;
     this->queued_target_ = NAN;
     this->request_temperature(target);

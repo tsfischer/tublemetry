@@ -1,7 +1,7 @@
 """Number platform for Tublemetry display decoder.
 
 Exposes the setpoint number entity for HA-driven temperature control.
-Writing a value from HA calls ButtonInjector::request_temperature() directly.
+Writing a value from HA calls ButtonInjector::request_temperature_when_settled().
 No unit conversion: values are plain integer degF.
 """
 

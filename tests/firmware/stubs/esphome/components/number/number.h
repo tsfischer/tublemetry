@@ -5,6 +5,7 @@ namespace number {
 struct Number {
   float state{};
   int publishes{0};
+  virtual void control(float) {}  // what HA calls
   void publish_state(float v) {
     state = v;
     publishes++;

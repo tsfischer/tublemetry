@@ -204,7 +204,7 @@ A single Temp button moves the setpoint one way at a time, so the firmware [find
    ```
 4. The device will appear in Home Assistant with:
    - **Hot Tub Temperature**: current water temperature
-   - **Hot Tub Setpoint**: set the target temperature; **Hot Tub Detected Setpoint** shows what the spa is actually set to ([making both follow the panel](docs/PANEL-VARIANTS.md#keeping-the-setpoint-number-in-step-with-the-panel))
+   - **Hot Tub Setpoint**: set the target temperature (sent once it has stayed the same for 2 seconds); **Hot Tub Detected Setpoint** shows what the spa is actually set to ([making both follow the panel](docs/PANEL-VARIANTS.md#keeping-the-setpoint-number-in-step-with-the-panel))
    - **Hot Tub Heater**, **Pump** and **Light**: on/off, as the panel reports them
    - **Hot Tub Light** and **Circulation** switches (single-Temp config; optional): [how they behave](docs/LIGHT-AND-CIRCULATION.md)
    - **Diagnostics**: display string, display state, raw hex, decode confidence, last command result and others

@@ -106,6 +106,13 @@ class ButtonInjector {
   /// (out of range, sequence in progress, no pins configured).
   bool request_temperature(float target);
 
+  /// The same, once the target has stopped changing for SETTLE_MS: the arrows on
+  /// HA's number box send every step. During a sequence the newest target waits
+  /// for its end instead of being refused.
+  bool request_temperature_when_settled(float target);
+  /// A target is waiting to settle, or for the current sequence to end.
+  bool temperature_waiting() const { return !std::isnan(this->queued_target_); }
+
   /// Fire a single raw button press for hardware validation. Only works when IDLE.
   void press_once(bool temp_up) { this->press_once(temp_up ? PanelButton::TEMP_UP : PanelButton::TEMP_DOWN); }
 
@@ -182,6 +189,8 @@ class ButtonInjector {
   }
 
   // --- Constants ---
+  /// How long a target from HA must stay unchanged before anything is pressed.
+  static constexpr uint32_t SETTLE_MS = 2000;
   static constexpr float TEMP_FLOOR = 80.0f;
   static constexpr float TEMP_CEILING = 104.0f;
   /// How long a verified setpoint may be trusted without looking at the panel.
@@ -258,7 +267,9 @@ class ButtonInjector {
     uint32_t count{0};
   };
   WaitingPress waiting_presses_[2]{{PanelButton::LIGHT}, {PanelButton::JETS}};
-  float queued_target_{NAN};       // temperature asked for during a Light or Jets press
+  float queued_target_{NAN};       // temperature that has not been started yet
+  uint32_t queued_ms_{0};          // millis() when queued_target_ was last set
+  uint32_t queued_wait_ms_{0};     // how long it must stay unchanged
   uint32_t last_frame_ms_{0};      // millis() of the last readable frame
   uint32_t quiet_since_ms_{0};     // start of unbroken frames with no blank
   // The setpoint the injector itself last VERIFIED on the panel, and when it was

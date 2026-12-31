@@ -161,6 +161,10 @@ measured on the VS500Z:
 
 ### What the firmware does
 
+A new target from Home Assistant must stay unchanged for 2 seconds first, so clicking the
+arrows sends one command, not one per click. A target set while a change is already
+running waits for it to finish. Then the firmware:
+
 1. Waits for the normal display, about 3 seconds without a blink.
 2. Presses Temp once to show the setpoint. If it is already right, it stops.
 3. Presses again and reads which way it moved.

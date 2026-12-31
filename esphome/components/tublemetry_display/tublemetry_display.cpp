@@ -386,7 +386,8 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
 
   float followed;
   if (this->follow_panel_ && this->setpoint_number_ != nullptr &&
-      this->setpoint_follower_.take(this->injector_ != nullptr && this->injector_->is_busy(),
+      this->setpoint_follower_.take(this->injector_ != nullptr && (this->injector_->is_busy() ||
+                                                                 this->injector_->temperature_waiting()),
                                     this->setpoint_number_->state, &followed)) {
     ESP_LOGI(TAG, "Setpoint number follows the panel: %.0fF", followed);
     this->setpoint_number_->publish_state(followed);

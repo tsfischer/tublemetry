@@ -66,6 +66,7 @@ def harness(tmp_path_factory) -> Path:
          str(COMPONENT / "button_injector.cpp"),
          str(COMPONENT / "panel_switch.cpp"),
          str(COMPONENT / "tublemetry_display.cpp"),
+         str(COMPONENT / "tublemetry_setpoint.cpp"),
          "-o", str(out)],
         check=True, capture_output=True, text=True,
     )

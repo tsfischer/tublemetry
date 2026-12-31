@@ -50,6 +50,7 @@
 
 #define protected public  // the ISR buffer has no public writer
 #include "tublemetry_display.h"
+#include "tublemetry_setpoint.h"
 #undef protected
 
 uint32_t g_now = 1000;
@@ -204,7 +205,7 @@ struct Panel {
 // The firmware side. Destroying and recreating it is a reboot.
 struct Firmware {
   InternalGPIOPin up, down, temp, light, jets, clock_pin, data_pin;
-  number::Number number;
+  TublemetrySetpoint number;
   text_sensor::TextSensor phase, result;
   sensor::Sensor detected, water;
   ButtonInjector injector;
@@ -241,6 +242,7 @@ struct Firmware {
     injector.set_injection_phase_sensor(&phase);
     injector.set_last_command_result_sensor(&result);
     injector.set_setpoint_number(&number);
+    number.set_button_injector(&injector);
     display.set_clock_pin(&clock_pin);
     display.set_data_pin(&data_pin);
     display.set_button_injector(&injector);
@@ -375,6 +377,10 @@ static int run_script() {
       int t;
       in >> t;
       std::cout << "accepted=" << s->command(t) << "\n";
+    } else if (op == "ask") {  // someone sets the number in Home Assistant
+      int t;
+      in >> t;
+      s->fw->number.control(static_cast<float>(t));
     } else if (op == "wait") {
       waited = s->wait();
     } else if (op == "press") {
