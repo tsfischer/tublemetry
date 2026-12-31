@@ -181,6 +181,8 @@ That is the layout with separate Up and Down buttons. For a panel with a single 
 
 ### Setpoint Strategy (probe + cache)
 
+A new target must stay the same for 2 seconds before anything is pressed, so clicking the arrows in Home Assistant sends one command. A target set while a change is running waits for it to finish.
+
 The firmware uses a two-phase strategy to set the target temperature without a full sweep:
 
 1. **First call** (setpoint unknown at boot): press Temp Down once to reveal the current setpoint on the display, read it, then press up or down the exact delta to the target.

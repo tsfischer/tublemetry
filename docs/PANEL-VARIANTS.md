@@ -179,12 +179,15 @@ temperature change is having to retry. **Known limit:** the first blink comes up
 to half a second after someone presses Temp on the panel, and a Light or Jets
 press in that moment cannot be held back.
 
+The approach follows the [temperature controller in Balboa-GS5xx][gs5-tc] (MIT).
+
 **Measured on the VS500Z:**
 
 - Five temperature commands in a row succeeded on the first try. 80F to 104F took 16
   seconds, and 100F to 88F took 10.
 - Presses half a second apart were all counted, up to 23 in a row.
 - Setting exactly 80F and exactly 104F worked.
+- Cycling the spa's power resets the setpoint to 100F, whatever it was before.
 
 **Still to confirm on a real spa:**
 
@@ -218,13 +221,12 @@ number:
 - It only copies the number. It never presses a button.
 - It doesn't change the number during the firmware's own temperature changes. If one of
   those fails, the number ends up at what the panel last showed.
-- After a restart the number is unknown until the setpoint next flashes.
+- After the ESP32 restarts, the number is unknown until the setpoint next flashes. If the
+  spa lost power too, its setpoint may have been reset.
 - A flashing number that could be the water temperature must appear twice before it is
   copied.
 - **Leave it off if you use `ha/drift_detection.yaml`.** That alert compares the two
   values, so it would never fire.
-
-The approach follows the [temperature controller in Balboa-GS5xx][gs5-tc] (MIT).
 
 ## Boards this does not apply to
 
