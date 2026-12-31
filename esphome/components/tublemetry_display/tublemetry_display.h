@@ -10,6 +10,7 @@
 #include "panel_switch.h"
 #include "water_temp_gate.h"
 #include "frame_decode.h"
+#include "status_filter.h"
 
 #include <string>
 
@@ -44,6 +45,9 @@ class TublemetryDisplay : public Component {
   // GPIO pin setters (called from Python codegen)
   void set_clock_pin(InternalGPIOPin *pin) { this->clock_pin_ = pin; }
   void set_data_pin(InternalGPIOPin *pin) { this->data_pin_ = pin; }
+
+  // The panel decides which status bits mean pump and light
+  void set_single_temp_panel(bool single) { this->status_layout_ = single ? STATUS_ONE_TEMP : STATUS_TWO_TEMP; }
 
   // Button injector setter
   void set_button_injector(ButtonInjector *injector) { this->injector_ = injector; }
@@ -99,7 +103,7 @@ class TublemetryDisplay : public Component {
   float last_confidence_{-1.0f};
   std::string last_display_string_;
   std::string last_display_state_;
-  std::string last_raw_hex_;
+  uint32_t last_raw_digits_{UINT32_MAX};
   std::string last_digit_values_;
 
   // Stability filter — accumulate consecutive identical decoded frames before publishing
@@ -138,10 +142,11 @@ class TublemetryDisplay : public Component {
   // Switches (optional — nullptr if not configured)
   PanelSwitch *light_switch_{nullptr};
   PanelSwitch *circulation_switch_{nullptr};
-  // Last-state tracking for publish-on-change (-1 = uninitialized)
-  int8_t last_heater_{-1};
-  int8_t last_pump_{-1};
-  int8_t last_light_{-1};
+  // Status bits: which is which, and their steady states
+  StatusLayout status_layout_{STATUS_TWO_TEMP};
+  HeaterBit heater_;
+  StableBit pump_;
+  StableBit light_;
 
   // Internal methods
   void press_(PanelButton button) {

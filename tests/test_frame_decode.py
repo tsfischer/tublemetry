@@ -24,7 +24,8 @@ in protocol/examples/README.md: those do not split into the [7][7][7][3] layout
 trustworthy test input.
 
 Frame layout (MSB first): [digit1:7][digit2:7][digit3:7][status:3]
-status bit 2 = pump, bit 1 = light, bit 0 must be 0.
+With separate Up and Down buttons, status bit 2 = pump, bit 1 = light, bit 0 must be 0.
+On a 3-button panel, bit 1 = pump and bit 0 = light.
 """
 
 from __future__ import annotations
@@ -63,9 +64,9 @@ def decoder(tmp_path_factory):
         capture_output=True,
     )
 
-    def run(*frames: int) -> list[dict]:
+    def run(*frames: int, single_temp: bool = False) -> list[dict]:
         stdin = "".join(f"{f:#08x}\n" for f in frames)
-        res = subprocess.run([str(out)], input=stdin, capture_output=True, text=True, check=True)
+        res = subprocess.run([str(out), *(["1"] if single_temp else [])], input=stdin, capture_output=True, text=True, check=True)
         rows = []
         for line in res.stdout.splitlines():
             chars, ok, known, heater, pump, light = line.split("|")
@@ -158,3 +159,31 @@ def test_checksum_rejects_status_bit0(decoder):
 def test_checksum_accepts_heater_bit(decoder):
     (f,) = decoder(frame(BLANK_HEATER, D["9"], D["8"]))
     assert f["checksum_ok"] is True
+
+
+# --- 3-button panel: pump and light are one place over ------------------------
+
+
+@pytest.mark.parametrize("status, pump, light", [
+    (0b000, False, False), (0b001, False, True), (0b010, True, False), (0b011, True, True),
+])
+def test_three_button_panel_status_bits(decoder, status, pump, light):
+    (f,) = decoder(frame(ONE, D["0"], D["0"], status), single_temp=True)
+    assert f["checksum_ok"], "the light being on must not reject the frame"
+    assert (f["chars"], f["pump"], f["light"]) == ("100", pump, light)
+
+
+def test_three_button_panel_heater_bit_is_unchanged(decoder):
+    (f,) = decoder(frame(BLANK_HEATER, D["9"], D["9"], 0b011), single_temp=True)
+    assert (f["chars"], f["checksum_ok"], f["heater"]) == (" 99", True, True)
+
+
+def test_three_button_panel_unknown_status_bit_is_ignored(decoder):
+    (f,) = decoder(frame(ONE, D["0"], D["0"], 0b110), single_temp=True)
+    assert (f["checksum_ok"], f["pump"], f["light"]) == (True, True, False)
+
+
+@pytest.mark.parametrize("bad_p1", [0x40, 0x08, 0x02, 0x01])
+def test_three_button_panel_still_checks_the_first_digit(decoder, bad_p1):
+    (f,) = decoder(frame(ONE | bad_p1, D["0"], D["4"], 0b011), single_temp=True)
+    assert f["checksum_ok"] is False

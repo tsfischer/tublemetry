@@ -16,6 +16,10 @@ How the two Home Assistant switches behave, and why.
 | **Hot Tub Light Button** | One press of Light |
 | **Hot Tub Light**, **Hot Tub Pump**, **Hot Tub Heater** (sensors) | What the panel reports |
 
+> **Check the sensors first.** Which status bits mean light and pump differs between
+> spas. Before using these switches, make sure **Hot Tub Light** and **Hot Tub Pump**
+> match your panel. See [Status bits](PANEL-VARIANTS.md#status-bits-light-and-pump).
+
 ## The switches show what the spa is doing
 
 A switch changes only when the panel reports a change, whoever caused it: Home
@@ -111,7 +115,7 @@ the switches above and copy the Light and Jets buttons from `tublemetry-single-t
 ## To confirm on a real spa
 
 - Does Jets go low, high, off?
-- Is the pump bit on at both speeds?
+- Is the pump bit off when the pump is off, and on at both speeds?
 - Does the bit follow within 2 seconds of a press? If turning off takes longer, the
   second press would start the pump again.
 - Is the pump bit on while the spa heats and filters?

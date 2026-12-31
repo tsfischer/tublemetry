@@ -147,11 +147,11 @@ float TublemetryDisplay::get_setup_priority() const {
 void TublemetryDisplay::process_frame_(uint32_t frame_bits) {
   // Digits, checksum and status bits are decoded by frame_decode.h, which
   // strips the heater flag out of digit 1 (see the comment there).
-  const DecodedFrame frame = decode_frame(frame_bits);
+  const DecodedFrame frame = decode_frame(frame_bits, this->status_layout_);
   const uint8_t *digit_bytes = frame.raw;
 
-  // Checksum gate — p1 bits 6,3,1,0 must be zero in valid frames;
-  // p4 bit 0 must also be zero.
+  // Checksum gate — p1 bits 6,3,1,0 must be zero in valid frames. With separate
+  // Up and Down buttons, p4 bit 0 must also be zero.
   if (!frame.checksum_ok) {
     ESP_LOGW(TAG, "Frame checksum failed (p1=0x%02X p4=0x%X), dropping", digit_bytes[0],
              (unsigned) (frame_bits & 0x07));
@@ -215,8 +215,10 @@ void TublemetryDisplay::process_frame_(uint32_t frame_bits) {
              (unsigned long) this->isr_data_.frame_count);
   }
 
-  if (raw_hex != this->last_raw_hex_) {
-    this->last_raw_hex_ = raw_hex;
+  // Without the heater flag: it can change on every frame while the spa heats
+  const uint32_t raw_digits = (frame_bits >> 3) & ~(static_cast<uint32_t>(P1_HEATER_BIT) << 14);
+  if (raw_digits != this->last_raw_digits_) {
+    this->last_raw_digits_ = raw_digits;
     if (this->raw_hex_sensor_ != nullptr) {
       this->raw_hex_sensor_->publish_state(raw_hex);
     }
@@ -239,24 +241,26 @@ void TublemetryDisplay::process_frame_(uint32_t frame_bits) {
   // Classify display state (temperature, economy, sleep, etc.)
   this->classify_display_state_(display_str);
 
-  // Status bits — heater/pump/light (decoded in frame_decode.h)
-  const bool heater_on = frame.heater;
-  const bool pump_on = frame.pump;
-  const bool light_on = frame.light;
-  if (static_cast<int8_t>(heater_on) != this->last_heater_) {
-    this->last_heater_ = static_cast<int8_t>(heater_on);
-    if (this->heater_binary_sensor_ != nullptr) this->heater_binary_sensor_->publish_state(heater_on);
+  // Status bits — heater/pump/light (decoded in frame_decode.h, steadied in status_filter.h)
+  const bool heater_changed = this->heater_.feed(frame.heater, millis());
+  const bool pump_changed = this->pump_.feed(frame.pump);
+  const bool light_changed = this->light_.feed(frame.light);
+  if (heater_changed && this->heater_binary_sensor_ != nullptr) {
+    this->heater_binary_sensor_->publish_state(this->heater_.on());
   }
-  if (static_cast<int8_t>(pump_on) != this->last_pump_) {
-    this->last_pump_ = static_cast<int8_t>(pump_on);
-    if (this->pump_binary_sensor_ != nullptr) this->pump_binary_sensor_->publish_state(pump_on);
+  if (pump_changed && this->pump_binary_sensor_ != nullptr) {
+    this->pump_binary_sensor_->publish_state(this->pump_.on());
   }
-  if (static_cast<int8_t>(light_on) != this->last_light_) {
-    this->last_light_ = static_cast<int8_t>(light_on);
-    if (this->light_binary_sensor_ != nullptr) this->light_binary_sensor_->publish_state(light_on);
+  if (light_changed && this->light_binary_sensor_ != nullptr) {
+    this->light_binary_sensor_->publish_state(this->light_.on());
   }
-  if (this->light_switch_ != nullptr) this->light_switch_->feed(light_on, heater_on);
-  if (this->circulation_switch_ != nullptr) this->circulation_switch_->feed(pump_on, heater_on);
+  if (heater_changed || pump_changed || light_changed) {
+    ESP_LOGD(TAG, "Status bits: 0x%X (heater %s, pump %s, light %s)", (unsigned) (frame_bits & 0x07),
+             this->heater_.on() ? "on" : "off", this->pump_.on() ? "on" : "off",
+             this->light_.on() ? "on" : "off");
+  }
+  if (this->light_switch_ != nullptr) this->light_switch_->feed(frame.light, this->heater_.on());
+  if (this->circulation_switch_ != nullptr) this->circulation_switch_->feed(frame.pump, this->heater_.on());
 
   if (changed) {
     this->publish_timestamp_();

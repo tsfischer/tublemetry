@@ -4,8 +4,9 @@ Balboa VS boards can be set up for two button layouts. The connector is the
 same, but **all four button wires change function**, so check which
 layout you have before wiring any relays.
 
-> **Firmware status:** both layouts are supported. Single-Temp control has been
-> tested against a simulated panel only, **not yet on a spa**. Use
+> **Firmware status:** both layouts are supported. On a single-Temp spa, the display
+> has been read successfully. Pressing buttons has been tested against a simulated
+> panel only, **not yet on a spa**. Use
 > `esphome/tublemetry-single-temp.yaml`, not `tublemetry.yaml`: on a single-Temp
 > spa, the relay that file uses for "Temp Up" would press **Light**.
 
@@ -56,7 +57,38 @@ tublemetry_display:
   [Light and Circulation](LIGHT-AND-CIRCULATION.md).
 - **The Light and Jets relays are optional:** see
   [Which relays do I need?](WIRING-GUIDE.md#which-relays-do-i-need)
+- **It also picks the light and pump status bits.** See
+  [Status bits](#status-bits-light-and-pump).
 - The table lives in `esphome/components/tublemetry_display/panel_layout.py`.
+
+## Status bits: light and pump
+
+Each display frame ends with three status bits. Their meaning differs between the two
+spas measured so far:
+
+| Status bit | VS300FL4, Up + Down | VS500Z, 3-button single Temp |
+|------------|---------------------|------------------------------|
+| 2 (first) | Pump | Unknown, always 0 so far |
+| 1 | Light | Pump (*to confirm*) |
+| 0 (last) | Always 0 | **Light** |
+
+The heater flag is the same on both: bit 2 of the first digit.
+
+- **Light** is confirmed: bit 0 followed the spa light.
+- **Pump** is likely: bit 1 stayed on throughout a filter cycle, whether the light was on
+  or off. It has not been checked with the pump off.
+- **The heater flag pulses.** While heating, it was solid for about 6 seconds, then on in
+  roughly every other frame. The firmware reports the heater as off only after the flag
+  has been clear for a second.
+
+**Unknown: what decides the order.** `temp_buttons: 1` assumes the 3-button order. That
+may be wrong for a single-Temp panel with **four** buttons:
+[Balboa-GS5xx](https://github.com/kgstorm/Balboa-GS5xx), written for one, uses the
+VS300FL4 order. It could depend on the panel, the board or a DIP switch.
+
+To check yours, watch **Hot Tub Light** and **Hot Tub Pump** while you turn each one on
+and off at the panel. If they are wrong, please report your board, panel and DIP
+switches, and don't use the Light and Circulation switches.
 
 ## DIP switches
 
@@ -87,8 +119,9 @@ A1 only take effect after a persistent memory reset.
 It does not appear to change the button wiring. The spa measured here has A3 ON,
 and its pinout matches the wide single-Temp panel shown in Balboa-GS5xx.
 
-Balboa's sheets don't say what A3 changes electrically. Whether it affects the
-display data is **not confirmed yet**.
+Balboa's sheets don't say what A3 changes electrically. The digits decode the same way
+with A3 ON, but the [status bits](#status-bits-light-and-pump) are in a different order.
+Whether A3 is the reason is **not known**.
 
 ## Measurements: single-Temp VS500Z
 
@@ -109,18 +142,19 @@ plugged into J1.
   press still connects the line to +5V.
 - **Data and clock averages match this project's captures.** At 4.9V,
   `steady_105F.csv` and `mode_Ec.csv` in `protocol/examples/` average 0.05V to
-  0.08V on data and 0.11V to 0.12V on clock. This suggests the same signal but
-  doesn't prove it.
+  0.08V on data and 0.11V to 0.12V on clock. The firmware has since read this spa's
+  display correctly.
 - **J2 worked as the tap point.** It carried +5V, ground, the button lines, data
   and clock, so no T-splitter was needed. Check J2 on your own board first.
 
 ## How a single Temp button behaves
 
-From Balboa's 300-series operation guide (P/N 40839, software v38), not yet
+From Balboa's 300-series operation guide (P/N 40839, software v38), mostly not yet
 tested here:
 
 - The first press shows the set temperature, which flashes for about 3 seconds.
-- Each press while it flashes moves the set temperature one way.
+- Each press while it flashes moves the set temperature one way. (Measured here: it
+  flashes about half a second on, half a second off.)
 - To go the other way, wait for the water temperature to come back, then start again.
 - **Temp followed by Light changes the heating mode. Temp followed by Jets opens
   filter programming.** Software must keep Light and Jets presses well clear of

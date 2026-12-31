@@ -238,11 +238,12 @@ class TestChecksumCompatibility:
 
 
 # ---------------------------------------------------------------------------
-# TestPublishOnChange -- Python mirror of C++ change-detection logic
+# TestPublishOnChange -- publish-on-change semantics (the C++ is in status_filter.h,
+# tested by test_status_filter.py)
 # ---------------------------------------------------------------------------
 
 class TestPublishOnChange:
-    """Verify publish-on-change semantics mirror the C++ last_heater_/last_pump_/last_light_ logic.
+    """Verify publish-on-change semantics match the original C++ change tracking.
 
     C++ pattern:
         int8_t last_heater_{-1};   // -1 forces publish on first frame

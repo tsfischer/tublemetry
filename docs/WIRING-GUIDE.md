@@ -223,7 +223,9 @@ To watch it in the log, set `level: DEBUG` under `logger:` and flash again. At t
 [D][tublemetry_display]: Water temperature: 104F
 ```
 
-If you see `Frame checksum failed` or `Partial frame dropped`, the voltage divider output may be noisy or the clock/data pins are swapped.
+If you see `Frame checksum failed` or `Partial frame dropped`, the voltage divider output may be noisy, or a connection may be loose. If it happens only while the spa light is on, see [Status bits](PANEL-VARIANTS.md#status-bits-light-and-pump).
+
+If the log shows nothing about the display at all, no complete frames are arriving. Check the jumpers at the ESP32 end first, then whether the clock and data wires are swapped.
 
 ### Step 2: Button Injection
 In HA, set **Hot Tub Setpoint** to something different (e.g., 99°F). Watch the serial log for:

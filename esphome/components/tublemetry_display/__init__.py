@@ -107,6 +107,10 @@ async def to_code(config):
     data_pin = await cg.gpio_pin_expression(config[CONF_DATA_PIN])
     cg.add(var.set_data_pin(data_pin))
 
+    if CONF_TEMP_BUTTONS in config:
+        # Also decides which status bits mean pump and light
+        cg.add(var.set_single_temp_panel(config[CONF_TEMP_BUTTONS] == 1))
+
     # Button injection (optional)
     button_pins = [key for key in BUTTON_PINS if key in config]
     if button_pins:

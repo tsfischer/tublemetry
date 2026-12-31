@@ -4,8 +4,8 @@
 // checksum, and the heater / pump / light status bits.
 //
 // Frame layout (MSB first): [digit1:7][digit2:7][digit3:7][status:3]
-//   p1 = digit1 byte. Checksum: p1 bits 6,3,1,0 must be 0, status bit 0 must be 0.
-//   heater = p1 bit 2, pump = status bit 2, light = status bit 1.
+//   p1 = digit1 byte. Checksum: p1 bits 6,3,1,0 must be 0.
+//   heater = p1 bit 2. Pump and light depend on the panel: see StatusLayout.
 //
 // Kept free of ESPHome headers so tests/test_frame_decode.py can compile it on
 // the host, the same way tests/test_water_temp_gate.py tests water_temp_gate.h.
@@ -64,6 +64,19 @@ static constexpr uint8_t FRAME_DIGITS = 3;
 static constexpr uint8_t P1_CHECKSUM_MASK = 0x4B;  // p1 bits 6,3,1,0
 static constexpr uint8_t P1_HEATER_BIT = 0x04;     // p1 bit 2
 
+/// Where the pump and light flags are in the 3 status bits.
+struct StatusLayout {
+  uint8_t pump;
+  uint8_t light;
+  uint8_t always_zero;  // part of the checksum
+};
+
+// VS300FL4 with separate Up and Down buttons.
+static constexpr StatusLayout STATUS_TWO_TEMP{0x04, 0x02, 0x01};
+// VS500Z with a 3-button panel (Temp, Light, Jets). Status bit 2 has only been seen
+// as 0 there, but nobody knows what it is, so it does not fail a frame.
+static constexpr StatusLayout STATUS_ONE_TEMP{0x02, 0x01, 0x00};
+
 /// Decode a 7-segment byte to its character. Masks off bit 7 (decimal point).
 /// Returns '?' for unknown byte patterns.
 inline char decode_7seg(uint8_t byte_val) {
@@ -84,14 +97,14 @@ struct DecodedFrame {
   bool light;
 };
 
-inline DecodedFrame decode_frame(uint32_t frame_bits) {
+inline DecodedFrame decode_frame(uint32_t frame_bits, const StatusLayout &layout = STATUS_TWO_TEMP) {
   DecodedFrame f{};
   f.raw[0] = (frame_bits >> 17) & 0x7F;  // bits 23-17 (p1)
   f.raw[1] = (frame_bits >> 10) & 0x7F;  // bits 16-10
   f.raw[2] = (frame_bits >> 3) & 0x7F;   // bits 9-3
   const uint8_t status = frame_bits & 0x07;  // bits 2-0 (p4)
 
-  f.checksum_ok = (f.raw[0] & P1_CHECKSUM_MASK) == 0 && (status & 0x01) == 0;
+  f.checksum_ok = (f.raw[0] & P1_CHECKSUM_MASK) == 0 && (status & layout.always_zero) == 0;
 
   // The heater flag lives INSIDE the first digit byte (segment e of digit 1).
   // The checksum leaves digit 1 only segments b, c and e, so it is blank or
@@ -108,8 +121,8 @@ inline DecodedFrame decode_frame(uint32_t frame_bits) {
   }
 
   f.heater = (f.raw[0] & P1_HEATER_BIT) != 0;
-  f.pump = (status >> 2) & 0x01;
-  f.light = (status >> 1) & 0x01;
+  f.pump = (status & layout.pump) != 0;
+  f.light = (status & layout.light) != 0;
   return f;
 }
 
