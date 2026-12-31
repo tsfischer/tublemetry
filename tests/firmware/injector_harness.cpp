@@ -62,6 +62,7 @@ static int rnd(int lo, int hi) { return lo + static_cast<int>(rng() % static_cas
 static bool chance(int percent) { return percent > 0 && rnd(1, 100) <= percent; }
 
 static bool g_single = false;  // one Temp button
+static bool g_follow = false;  // follow_panel: true
 
 static const uint32_t LOOP_MS = 16;
 // Below this the new setpoint was on the display for fewer frames than the
@@ -246,6 +247,8 @@ struct Firmware {
     display.set_light_switch(&light_switch);
     display.set_circulation_switch(&circulation);
     display.set_detected_setpoint_sensor(&detected);
+    display.set_setpoint_number(&number);
+    display.set_follow_panel(g_follow);
     display.set_temperature_sensor(&water);
     display.setup();
   }
@@ -335,6 +338,8 @@ static int run_script() {
       in >> g_now;
     } else if (op == "single") {
       g_single = true;
+    } else if (op == "follow") {
+      g_follow = true;
     } else if (op == "panel") {
       int sp, water;
       in >> sp >> water;

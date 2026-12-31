@@ -50,6 +50,9 @@ class WaterTempGate {
   // Feed every non-numeric frame (blank, OH, Ec, ...). Breaks the current run.
   void interrupt() { this->candidate_ = NAN; }
 
+  /// The last water temperature published, or NAN.
+  float published() const { return this->published_; }
+
  protected:
   float candidate_{NAN};
   uint32_t since_ms_{0};

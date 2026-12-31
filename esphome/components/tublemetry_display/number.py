@@ -14,6 +14,7 @@ from . import TublemetryDisplay, tublemetry_display_ns, INJECTOR_ID, ButtonInjec
 
 CONF_TUBLEMETRY_ID = "tublemetry_id"
 CONF_SETPOINT = "setpoint"
+CONF_FOLLOW_PANEL = "follow_panel"
 
 TublemetrySetpoint = tublemetry_display_ns.class_(
     "TublemetrySetpoint", number.Number
@@ -25,6 +26,12 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_SETPOINT): number.number_schema(
             TublemetrySetpoint,
             icon="mdi:thermometer",
+        ).extend(
+            {
+                # Also show setpoint changes made at the panel. Off: the number is
+                # the last value commanded from HA (ha/drift_detection.yaml needs that).
+                cv.Optional(CONF_FOLLOW_PANEL, default=False): cv.boolean,
+            }
         ),
     }
 )
@@ -48,3 +55,5 @@ async def to_code(config):
         except Exception:
             pass
         cg.add(parent.set_setpoint_number(var))
+        if conf[CONF_FOLLOW_PANEL]:
+            cg.add(parent.set_follow_panel(True))

@@ -4,9 +4,8 @@ Balboa VS boards can be set up for two button layouts. The connector is the
 same, but **all four button wires change function**, so check which
 layout you have before wiring any relays.
 
-> **Firmware status:** both layouts are supported. On a single-Temp spa, the display
-> has been read successfully. Pressing buttons has been tested against a simulated
-> panel only, **not yet on a spa**. Use
+> **Firmware status:** both layouts are supported, and both have been used on a spa. The
+> single-Temp results are from one VS500Z with a 3-button panel. Use
 > `esphome/tublemetry-single-temp.yaml`, not `tublemetry.yaml`: on a single-Temp
 > spa, the relay that file uses for "Temp Up" would press **Light**.
 
@@ -69,14 +68,14 @@ spas measured so far:
 | Status bit | VS300FL4, Up + Down | VS500Z, 3-button single Temp |
 |------------|---------------------|------------------------------|
 | 2 (first) | Pump | Unknown, always 0 so far |
-| 1 | Light | Pump (*to confirm*) |
+| 1 | Light | Pump |
 | 0 (last) | Always 0 | **Light** |
 
 The heater flag is the same on both: bit 2 of the first digit.
 
 - **Light** is confirmed: bit 0 followed the spa light.
-- **Pump** is likely: bit 1 stayed on throughout a filter cycle, whether the light was on
-  or off. It has not been checked with the pump off.
+- **Pump** matched the pump while it ran for heating and filtering, with the light on or
+  off. How fast the bit clears when the pump stops has not been measured.
 - **The heater flag pulses.** While heating, it was solid for about 6 seconds, then on in
   roughly every other frame. The firmware reports the heater as off only after the flag
   has been clear for a second.
@@ -149,12 +148,12 @@ plugged into J1.
 
 ## How a single Temp button behaves
 
-From Balboa's 300-series operation guide (P/N 40839, software v38), mostly not yet
-tested here:
+From Balboa's 300-series operation guide (P/N 40839, software v38), with what was
+measured on the VS500Z:
 
-- The first press shows the set temperature, which flashes for about 3 seconds.
-- Each press while it flashes moves the set temperature one way. (Measured here: it
-  flashes about half a second on, half a second off.)
+- The first press shows the set temperature, which flashes for a few seconds. Measured:
+  half a second on, half a second off, for about 4 seconds after the last press.
+- Each press while it flashes moves the set temperature 1F, always the same way.
 - To go the other way, wait for the water temperature to come back, then start again.
 - **Temp followed by Light changes the heating mode. Temp followed by Jets opens
   filter programming.** Software must keep Light and Jets presses well clear of
@@ -176,13 +175,50 @@ temperature change is having to retry. **Known limit:** the first blink comes up
 to half a second after someone presses Temp on the panel, and a Light or Jets
 press in that moment cannot be held back.
 
-**To confirm on a real spa:**
+**Measured on the VS500Z:**
 
-- Does the direction reverse every time, and how long must you wait first?
-- What does a press do at 80F or 104F?
-- Does the setpoint flash for at least 3 seconds after the last press?
+- Five temperature commands in a row succeeded on the first try. 80F to 104F took 16
+  seconds, and 100F to 88F took 10.
+- Presses half a second apart were all counted, up to 23 in a row.
+- Setting exactly 80F and exactly 104F worked.
+
+**Still to confirm on a real spa:**
+
+- Does the direction reverse every time, and how long must you wait first? It never
+  started the wrong way in these tests, so the fresh start above is still only tested
+  in simulation.
+- What does an extra press do at 80F or 104F?
+- Can the panel flash a number that isn't the setpoint? Once, the panel was left at 100F
+  and the next press made it flash 99, which was also the water temperature. The command
+  was for 99F, so it was reported as a success. Five minutes later, with no presses of
+  Temp in between, the panel showed 100F again. The cause is **not known**.
 - Does the display blank between readings in Economy mode? If so, the firmware
   never sees a quiet panel and will not press anything.
+
+### Keeping the Setpoint number in step with the panel
+
+By default, **Hot Tub Setpoint** is the last temperature set from Home Assistant, and
+**Hot Tub Detected Setpoint** is what the panel last showed. If someone changes the
+temperature at the panel, only the second one follows. To make both follow:
+
+```yaml
+number:
+  - platform: tublemetry_display
+    setpoint:
+      name: "Hot Tub Setpoint"
+      follow_panel: true
+```
+
+`tublemetry-single-temp.yaml` turns this on. It works with either layout.
+
+- It only copies the number. It never presses a button.
+- It doesn't change the number during the firmware's own temperature changes. If one of
+  those fails, the number ends up at what the panel last showed.
+- After a restart the number is unknown until the setpoint next flashes.
+- A flashing number that could be the water temperature must appear twice before it is
+  copied.
+- **Leave it off if you use `ha/drift_detection.yaml`.** That alert compares the two
+  values, so it would never fire.
 
 The approach follows the [temperature controller in Balboa-GS5xx][gs5-tc] (MIT).
 

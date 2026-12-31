@@ -225,7 +225,7 @@ To watch it in the log, set `level: DEBUG` under `logger:` and flash again. At t
 
 If you see `Frame checksum failed` or `Partial frame dropped`, the voltage divider output may be noisy, or a connection may be loose. If it happens only while the spa light is on, see [Status bits](PANEL-VARIANTS.md#status-bits-light-and-pump).
 
-If the log shows nothing about the display at all, no complete frames are arriving. Check the jumpers at the ESP32 end first, then whether the clock and data wires are swapped.
+If the log shows nothing about the display at all, or the last value never changes, no complete frames are arriving. Check the jumpers at the ESP32 end first, then whether the clock and data wires are swapped.
 
 ### Step 2: Button Injection
 In HA, set **Hot Tub Setpoint** to something different (e.g., 99°F). Watch the serial log for:
@@ -243,8 +243,8 @@ the setpoint before it sends the rest of the presses. See
 [What the firmware does](PANEL-VARIANTS.md#what-the-firmware-does).
 
 If you fitted the Light and Jets relays, press **Hot Tub Light Button** and **Hot Tub
-Jets Button** once each and check that the spa responds. Then try the switches, using the
-[list of things to confirm](LIGHT-AND-CIRCULATION.md#to-confirm-on-a-real-spa).
+Jets Button** once each and check that the spa responds. Then try the switches. See
+[how they behave and what has been tested](LIGHT-AND-CIRCULATION.md#tested-on-a-real-spa).
 
 ### Step 3: Closed-Loop Verification
 After a button sequence completes, the display should show the new setpoint briefly, then return to showing actual water temperature. In HA, **Hot Tub Detected Setpoint** should show the new setpoint and **Hot Tub Temperature** the water.
@@ -259,6 +259,7 @@ After a button sequence completes, the display should show the new setpoint brie
 | Phantom button presses | Noise on button lines or wrong photorelay wiring | Verify photorelays are fully open when GPIO is LOW. Check for stray connections |
 | The wrong button is pressed | Config is for the other panel layout | Count the Temp buttons, then use the matching config file. See [Panel Variants](PANEL-VARIANTS.md) |
 | Button press has no effect | Wrong RJ45 pin, photorelay not switching | Check the button pins for your panel in [the pinout](#rj45-pinout). Check LED resistor. Test photorelay with multimeter (resistance across pins 3-4 should drop when GPIO is driven high) |
+| One relay does nothing, but its RJ45 wires are right | Relay LED side: missing ground wire, or a jumper one column off | Briefly bridge the relay's pins 3 and 4. If the spa responds, that side is good. Then connect the LED resistor to 3.3V instead of the GPIO. If nothing happens, check the relay's LED side, starting with its ground wire |
 | ESP32 boot loops | Power issue or short | Disconnect all RJ45 wires, verify ESP32 boots on USB alone. Reconnect one section at a time |
 | WiFi disconnects frequently | ESP32 antenna too close to pump motor | Reposition ESP32 or add a small antenna extension |
 

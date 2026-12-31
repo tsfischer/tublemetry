@@ -204,7 +204,7 @@ A single Temp button moves the setpoint one way at a time, so the firmware [find
    ```
 4. The device will appear in Home Assistant with:
    - **Hot Tub Temperature**: current water temperature
-   - **Hot Tub Setpoint**: set the target temperature; **Hot Tub Detected Setpoint** shows what the spa is actually set to
+   - **Hot Tub Setpoint**: set the target temperature; **Hot Tub Detected Setpoint** shows what the spa is actually set to ([making both follow the panel](docs/PANEL-VARIANTS.md#keeping-the-setpoint-number-in-step-with-the-panel))
    - **Hot Tub Heater**, **Pump** and **Light**: on/off, as the panel reports them
    - **Hot Tub Light** and **Circulation** switches (single-Temp config; optional): [how they behave](docs/LIGHT-AND-CIRCULATION.md)
    - **Diagnostics**: display string, display state, raw hex, decode confidence, last command result and others
@@ -234,10 +234,10 @@ uv run python protocol/scripts/ladder_sigrok.py
 - [x] Hardware validated -- ESP32 reading live display at 60Hz
 - [x] Button injection via AQY212EH photorelays -- both directions confirmed
 - [x] Closed-loop setpoint control -- probe+cache strategy, display-verified
-- [x] Home Assistant climate entity -- interactive thermostat card
+- [x] Home Assistant setpoint control -- number entity and dashboard card (no climate entity)
 - [x] TOU automation in Home Assistant
-- [ ] Single Temp button panels -- written and tested against a simulated panel, not yet on a spa
-- [ ] Light and Circulation switches -- same
+- [x] Single Temp button panels -- setpoint control and Light tested on a VS500Z
+- [ ] Circulation switch -- tested on a VS500Z while heating and filtering, not yet with the pump idle
 - [x] Heating rate tracker (time-to-setpoint vs outdoor temp logging)
 
 ## Related Projects

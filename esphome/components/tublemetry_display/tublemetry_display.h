@@ -8,6 +8,7 @@
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "button_injector.h"
 #include "panel_switch.h"
+#include "setpoint_follower.h"
 #include "water_temp_gate.h"
 #include "frame_decode.h"
 #include "status_filter.h"
@@ -59,6 +60,8 @@ class TublemetryDisplay : public Component {
   void set_decode_confidence_sensor(sensor::Sensor *s) { this->decode_confidence_sensor_ = s; }
   void set_temperature_sensor(sensor::Sensor *s) { this->temperature_sensor_ = s; }
   void set_setpoint_number(number::Number *n) { this->setpoint_number_ = n; }
+  /// Copy setpoint changes made at the panel to the setpoint number.
+  void set_follow_panel(bool follow) { this->follow_panel_ = follow; }
   void set_digit_values_sensor(text_sensor::TextSensor *s) { this->digit_values_sensor_ = s; }
   void set_last_update_sensor(text_sensor::TextSensor *s) { this->last_update_sensor_ = s; }
   void set_version_sensor(text_sensor::TextSensor *s) { this->version_sensor_ = s; }
@@ -134,6 +137,10 @@ class TublemetryDisplay : public Component {
 
   // Decides which numeric frames are real water temperature (temperature_sensor_)
   WaterTempGate water_temp_gate_;
+
+  // Keeps setpoint_number_ in step with the panel (follow_panel)
+  bool follow_panel_{false};
+  SetpointFollower setpoint_follower_;
 
   // Binary sensor pointers (optional — nullptr if not configured)
   binary_sensor::BinarySensor *heater_binary_sensor_{nullptr};

@@ -10,6 +10,9 @@
 #
 # Gating: only evaluates when injection_phase is "idle" to prevent false
 # alerts during active button sequences (per D-10).
+#
+# Not useful with follow_panel: true on the setpoint number (as in
+# tublemetry-single-temp.yaml): the two values then always agree.
 
 automation:
   - alias: Hot Tub Setpoint Drift Detection

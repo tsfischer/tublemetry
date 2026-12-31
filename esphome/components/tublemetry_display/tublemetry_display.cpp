@@ -306,6 +306,7 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
     if (this->in_set_mode_ && (millis() - this->last_blank_seen_ms_) >= SET_MODE_TIMEOUT_MS) {
       this->in_set_mode_ = false;
       this->set_temp_potential_ = NAN;
+      this->setpoint_follower_.end_flashing();
       ESP_LOGD(TAG, "Set mode timeout — returning to normal");
     }
 
@@ -358,6 +359,7 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
 
     // Confirmation blank: if we accumulated a candidate, publish detected setpoint
     if (!std::isnan(this->set_temp_potential_)) {
+      this->setpoint_follower_.feed_flash(this->set_temp_potential_, this->water_temp_gate_.published(), millis());
       if (std::isnan(this->detected_setpoint_) || this->set_temp_potential_ != this->detected_setpoint_) {
         this->detected_setpoint_ = this->set_temp_potential_;
         if (this->detected_setpoint_sensor_ != nullptr)
@@ -379,6 +381,15 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
 
   if (!is_numeric) {
     this->water_temp_gate_.interrupt();
+    if (!stripped.empty()) this->setpoint_follower_.feed_code(millis());
+  }
+
+  float followed;
+  if (this->follow_panel_ && this->setpoint_number_ != nullptr &&
+      this->setpoint_follower_.take(this->injector_ != nullptr && this->injector_->is_busy(),
+                                    this->setpoint_number_->state, &followed)) {
+    ESP_LOGI(TAG, "Setpoint number follows the panel: %.0fF", followed);
+    this->setpoint_number_->publish_state(followed);
   }
 
   if (state != this->last_display_state_) {

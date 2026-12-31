@@ -2,9 +2,10 @@
 
 How the two Home Assistant switches behave, and why.
 
-> **Status:** tested against a simulated panel only, **not yet on a spa**. The
-> simulation follows Balboa's 300-series operation guide (P/N 40839, software v38).
-> See [what to confirm](#to-confirm-on-a-real-spa).
+> **Status:** used on one spa, a VS500Z with a 3-button panel. The light worked both
+> ways, and Circulation behaved as described below while heating and filtering. Turning
+> the pump on and off outside those times has only been tested against a simulated panel.
+> See [what was tested](#tested-on-a-real-spa).
 
 ## The entities
 
@@ -112,14 +113,22 @@ The unused pins are still set up as outputs, but nothing presses them. Configs t
 them, replace its `temp_up_pin` and `temp_down_pin` lines with `temp_buttons: 2`, then add
 the switches above and copy the Light and Jets buttons from `tublemetry-single-temp.yaml`.
 
-## To confirm on a real spa
+## Tested on a real spa
 
-- Does Jets go low, high, off?
-- Is the pump bit off when the pump is off, and on at both speeds?
-- Does the bit follow within 2 seconds of a press? If turning off takes longer, the
-  second press would start the pump again.
-- Is the pump bit on while the spa heats and filters?
-- Does low really stay on when Jets is pressed twice during a filter cycle?
+On a VS500Z with a 3-button panel:
+
+- The light switch turned the light on and off, and followed the panel.
+- The pump bit was on while the spa heated and filtered, at both speeds.
+- Turning Circulation off while heating pressed nothing.
+- Turning it off while the spa was filtering pressed Jets twice. The pump went to high,
+  back to low, and stayed on.
+
+**Still to confirm:**
+
+- Does Jets go low, high, off when the spa isn't using the pump?
+- Is the pump bit off when the pump is off?
+- Does the bit clear within 2 seconds of the pump stopping? If it takes longer, turning
+  Circulation off from high would press Jets again and restart the pump.
 - When do low and high time out?
 
 The logic is in `esphome/components/tublemetry_display/panel_switch.h` and `.cpp`,

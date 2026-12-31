@@ -1,10 +1,10 @@
 # Tublemetry for a panel with ONE Temp button. See docs/PANEL-VARIANTS.md first.
 #
-# Same as tublemetry.yaml except for the buttons. There are no "Relay Hold"
+# Same as tublemetry.yaml except for the buttons and follow_panel. There are no "Relay Hold"
 # switches here: they drive a pin directly, past the checks that keep Light and
 # Jets away from Temp.
 #
-# Tested against a simulated panel only, not yet on a spa.
+# Tested on a VS500Z with a 3-button panel.
 
 esphome:
   name: tublemetry
@@ -155,6 +155,7 @@ number:
     setpoint:
       name: "Hot Tub Setpoint"
       mode: BOX
+      follow_panel: true  # also show changes made at the panel
 
 # --- Text Sensors ---
 text_sensor:
