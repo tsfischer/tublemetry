@@ -194,7 +194,7 @@ def load(name: str) -> dict:
     return yaml.load((ROOT / "esphome" / name).read_text(), Loader)
 
 
-def test_single_temp_config_differs_only_in_its_buttons_and_follow_panel():
+def test_single_temp_config_differs_only_in_its_buttons_and_setpoint_options():
     """The two files are otherwise copies, so a change to one belongs in both."""
     two, one = load("tublemetry.yaml"), load("tublemetry-single-temp.yaml")
     for config in (two, one):
@@ -204,6 +204,7 @@ def test_single_temp_config_differs_only_in_its_buttons_and_follow_panel():
             config["tublemetry_display"].pop(key, None)
     # tublemetry.yaml goes with ha/drift_detection.yaml, which needs it off
     assert one["number"][0]["setpoint"].pop("follow_panel") is True
+    assert one["number"][0]["setpoint"].pop("power_on_setpoint") == 100
     assert one == two
 
 

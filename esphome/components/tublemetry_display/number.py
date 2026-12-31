@@ -15,6 +15,7 @@ from . import TublemetryDisplay, tublemetry_display_ns, INJECTOR_ID, ButtonInjec
 CONF_TUBLEMETRY_ID = "tublemetry_id"
 CONF_SETPOINT = "setpoint"
 CONF_FOLLOW_PANEL = "follow_panel"
+CONF_POWER_ON_SETPOINT = "power_on_setpoint"
 
 TublemetrySetpoint = tublemetry_display_ns.class_(
     "TublemetrySetpoint", number.Number
@@ -31,6 +32,9 @@ CONFIG_SCHEMA = cv.Schema(
                 # Also show setpoint changes made at the panel. Off: the number is
                 # the last value commanded from HA (ha/drift_detection.yaml needs that).
                 cv.Optional(CONF_FOLLOW_PANEL, default=False): cv.boolean,
+                # What the spa resets to when it loses power. Shown after a power-up;
+                # other restarts show the last value. Left out: unknown until set.
+                cv.Optional(CONF_POWER_ON_SETPOINT): cv.int_range(min=80, max=104),
             }
         ),
     }
@@ -57,3 +61,5 @@ async def to_code(config):
         cg.add(parent.set_setpoint_number(var))
         if conf[CONF_FOLLOW_PANEL]:
             cg.add(parent.set_follow_panel(True))
+        if (power_on := conf.get(CONF_POWER_ON_SETPOINT)) is not None:
+            cg.add(parent.set_power_on_setpoint(power_on))

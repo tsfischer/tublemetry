@@ -2,6 +2,8 @@
 #include "esphome/core/log.h"
 #include "esphome/core/hal.h"
 
+#include <esp_system.h>
+
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -115,6 +117,34 @@ void TublemetryDisplay::setup() {
   if (this->injector_ != nullptr) {
     this->injector_->setup();
   }
+
+  this->restore_setpoint_();
+}
+
+void TublemetryDisplay::restore_setpoint_() {
+  if (this->setpoint_number_ == nullptr || std::isnan(this->power_on_setpoint_)) return;
+  this->setpoint_pref_ = global_preferences->make_preference<float>(fnv1_hash("tublemetry_setpoint"));
+
+  // The spa powers the ESP32, so a power-up means that the spa lost power too, and
+  // forgot its setpoint. It keeps it through any other restart (update, Wi-Fi, crash).
+  const esp_reset_reason_t reason = esp_reset_reason();
+  float value = this->power_on_setpoint_;
+  float saved;
+  if (reason != ESP_RST_POWERON && this->setpoint_pref_.load(&saved) &&
+      saved >= ButtonInjector::TEMP_FLOOR && saved <= ButtonInjector::TEMP_CEILING) {
+    value = saved;
+    this->saved_setpoint_ = saved;
+  }
+  ESP_LOGI(TAG, "Setpoint number starts at %.0fF (reset reason %d)", value, (int) reason);
+  this->setpoint_number_->publish_state(value);
+}
+
+void TublemetryDisplay::save_setpoint_() {
+  if (this->setpoint_number_ == nullptr || std::isnan(this->power_on_setpoint_)) return;
+  const float value = this->setpoint_number_->state;
+  if (std::isnan(value) || value == this->saved_setpoint_) return;
+  this->saved_setpoint_ = value;
+  this->setpoint_pref_.save(&value);  // ESPHome batches the flash writes
 }
 
 void TublemetryDisplay::loop() {
@@ -124,6 +154,8 @@ void TublemetryDisplay::loop() {
   }
   if (this->light_switch_ != nullptr) this->light_switch_->loop(this->injector_);
   if (this->circulation_switch_ != nullptr) this->circulation_switch_->loop(this->injector_);
+
+  this->save_setpoint_();
 
   // Copy frame from ISR with interrupts disabled to prevent torn reads
   portDISABLE_INTERRUPTS();

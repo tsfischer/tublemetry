@@ -221,12 +221,34 @@ number:
 - It only copies the number. It never presses a button.
 - It doesn't change the number during the firmware's own temperature changes. If one of
   those fails, the number ends up at what the panel last showed.
-- After the ESP32 restarts, the number is unknown until the setpoint next flashes. If the
-  spa lost power too, its setpoint may have been reset.
+- After the ESP32 restarts, the number is unknown until the setpoint next flashes, unless
+  you set a [startup value](#the-setpoint-number-after-a-restart).
 - A flashing number that could be the water temperature must appear twice before it is
   copied.
 - **Leave it off if you use `ha/drift_detection.yaml`.** That alert compares the two
   values, so it would never fire.
+
+### The Setpoint number after a restart
+
+The panel only shows the setpoint while it flashes, so after a restart the firmware
+doesn't know it. To give **Hot Tub Setpoint** a value straight away:
+
+```yaml
+    setpoint:
+      name: "Hot Tub Setpoint"
+      power_on_setpoint: 100
+```
+
+- **After a power-up** it shows this value. Use what your spa resets to when it loses
+  power: 100F on the VS500Z measured here.
+- **After any other restart**, such as a firmware update, it shows the last value it had,
+  because the spa kept its setpoint.
+- It is only what the number shows. The firmware still checks the panel before changing
+  anything, and **Hot Tub Detected Setpoint** stays unknown until the panel flashes.
+- This assumes the spa powers the ESP32. On USB, a power-up of the ESP32 alone shows this
+  value even if the spa is set to something else.
+
+`tublemetry-single-temp.yaml` sets it to 100. Left out, the number stays unknown.
 
 ## Boards this does not apply to
 

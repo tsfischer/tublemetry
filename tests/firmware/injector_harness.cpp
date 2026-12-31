@@ -42,6 +42,8 @@
 
 #include "esphome/core/component.h"
 #include "esphome/core/gpio.h"
+#include "esphome/core/preferences.h"
+#include "esp_system.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/number/number.h"
 #include "esphome/components/sensor/sensor.h"
@@ -54,6 +56,12 @@
 #undef protected
 
 uint32_t g_now = 1000;
+esp_reset_reason_t g_reset_reason = ESP_RST_POWERON;
+namespace esphome {
+StoredFloat g_flash;
+static ESPPreferences preferences;
+ESPPreferences *global_preferences = &preferences;
+}  // namespace esphome
 
 using namespace esphome;
 using namespace esphome::tublemetry_display;
@@ -64,6 +72,7 @@ static bool chance(int percent) { return percent > 0 && rnd(1, 100) <= percent; 
 
 static bool g_single = false;  // one Temp button
 static bool g_follow = false;  // follow_panel: true
+static float g_power_on = NAN;  // power_on_setpoint
 
 static const uint32_t LOOP_MS = 16;
 // Below this the new setpoint was on the display for fewer frames than the
@@ -251,6 +260,7 @@ struct Firmware {
     display.set_detected_setpoint_sensor(&detected);
     display.set_setpoint_number(&number);
     display.set_follow_panel(g_follow);
+    display.set_power_on_setpoint(g_power_on);
     display.set_temperature_sensor(&water);
     display.setup();
   }
@@ -325,7 +335,7 @@ static void report(Sim &s, uint32_t ms) {
             << " sw_light=" << (s.fw->light_switch.publishes ? s.fw->light_switch.state : -1)
             << " sw_circ=" << (s.fw->circulation.publishes ? s.fw->circulation.state : -1)
             << " circ_changes=" << s.fw->circulation.publishes
-            << " sw_busy=" << (s.fw->light_switch.is_busy() || s.fw->circulation.is_busy()) << " visible_ms=" << s.panel.visible_ms << " busy=" << s.fw->injector.is_busy() << " ms=" << ms << " phases=" << p.str() << "\n";
+            << " sw_busy=" << (s.fw->light_switch.is_busy() || s.fw->circulation.is_busy()) << " visible_ms=" << s.panel.visible_ms << " writes=" << g_flash.writes << " busy=" << s.fw->injector.is_busy() << " ms=" << ms << " phases=" << p.str() << "\n";
 }
 
 // One command per line; see the Python tests for use.
@@ -342,6 +352,15 @@ static int run_script() {
       g_single = true;
     } else if (op == "follow") {
       g_follow = true;
+    } else if (op == "power_on_setpoint") {
+      in >> g_power_on;
+    } else if (op == "flash") {  // left over from an earlier run
+      in >> g_flash.value;
+      g_flash.valid = true;
+    } else if (op == "reset_reason") {  // 1 = power-up, 3 = software restart
+      int r;
+      in >> r;
+      g_reset_reason = static_cast<esp_reset_reason_t>(r);
     } else if (op == "panel") {
       int sp, water;
       in >> sp >> water;

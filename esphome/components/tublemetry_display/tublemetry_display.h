@@ -9,6 +9,7 @@
 #include "button_injector.h"
 #include "panel_switch.h"
 #include "setpoint_follower.h"
+#include "esphome/core/preferences.h"
 #include "water_temp_gate.h"
 #include "frame_decode.h"
 #include "status_filter.h"
@@ -62,6 +63,10 @@ class TublemetryDisplay : public Component {
   void set_setpoint_number(number::Number *n) { this->setpoint_number_ = n; }
   /// Copy setpoint changes made at the panel to the setpoint number.
   void set_follow_panel(bool follow) { this->follow_panel_ = follow; }
+  /// Give the setpoint number a value at startup, before the panel has shown one:
+  /// this one after a power-up, else the last one it had. For display only, the
+  /// injector never relies on it.
+  void set_power_on_setpoint(float setpoint) { this->power_on_setpoint_ = setpoint; }
   void set_digit_values_sensor(text_sensor::TextSensor *s) { this->digit_values_sensor_ = s; }
   void set_last_update_sensor(text_sensor::TextSensor *s) { this->last_update_sensor_ = s; }
   void set_version_sensor(text_sensor::TextSensor *s) { this->version_sensor_ = s; }
@@ -141,6 +146,13 @@ class TublemetryDisplay : public Component {
   // Keeps setpoint_number_ in step with the panel (follow_panel)
   bool follow_panel_{false};
   SetpointFollower setpoint_follower_;
+
+  // Startup value of setpoint_number_ (power_on_setpoint), NAN = leave it unknown
+  void restore_setpoint_();
+  void save_setpoint_();
+  float power_on_setpoint_{NAN};
+  float saved_setpoint_{NAN};
+  ESPPreferenceObject setpoint_pref_;
 
   // Binary sensor pointers (optional — nullptr if not configured)
   binary_sensor::BinarySensor *heater_binary_sensor_{nullptr};

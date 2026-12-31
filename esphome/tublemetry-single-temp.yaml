@@ -1,6 +1,6 @@
 # Tublemetry for a panel with ONE Temp button. See docs/PANEL-VARIANTS.md first.
 #
-# Same as tublemetry.yaml except for the buttons and follow_panel. There are no "Relay Hold"
+# Same as tublemetry.yaml except for the buttons and setpoint options. There are no "Relay Hold"
 # switches here: they drive a pin directly, past the checks that keep Light and
 # Jets away from Temp.
 #
@@ -156,6 +156,7 @@ number:
       name: "Hot Tub Setpoint"
       mode: BOX
       follow_panel: true  # also show changes made at the panel
+      power_on_setpoint: 100  # what this spa resets to when it loses power
 
 # --- Text Sensors ---
 text_sensor:
