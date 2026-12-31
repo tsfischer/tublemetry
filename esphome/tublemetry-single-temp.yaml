@@ -79,6 +79,7 @@ button:
   - platform: template
     name: "Hot Tub Light Button"
     icon: "mdi:lightbulb"
+    entity_category: "diagnostic"  # the Light switch is the everyday control
     on_press:
       - lambda: id(hot_tub_display).press_light();
   - platform: template
