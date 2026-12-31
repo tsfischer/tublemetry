@@ -23,6 +23,7 @@ class SetpointFollower {
   /// A number was shown between two blanks. water is the last steady reading, or
   /// NAN if there has not been one.
   void feed_flash(float value, float water, uint32_t now_ms) {
+    if (value < 80 || value > 104) return;  // not a setpoint
     this->repeats_ = value == this->last_ ? this->repeats_ + 1 : 1;
     this->last_ = value;
     const bool code_recently = this->code_seen_ && now_ms - this->code_ms_ < CODE_MS;

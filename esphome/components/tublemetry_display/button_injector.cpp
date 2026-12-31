@@ -105,6 +105,7 @@ bool ButtonInjector::request_temperature(float target) {
   target = roundf(target);
   this->target_temp_ = target;
   this->sequence_count_++;
+  this->held_ = false;
   this->retry_count_ = 0;
   this->restarts_ = 0;
   this->presses_consumed_ = 0;
@@ -122,7 +123,7 @@ bool ButtonInjector::request_temperature(float target) {
 
   // A Temp press right after Light or Jets is kept apart from it
   const bool after_aux = this->last_aux_press_ms_ != 0 && millis() - this->last_aux_press_ms_ < PANEL_QUIET_MS;
-  if (this->single_temp_() || after_aux) {
+  if (this->single_temp_() || after_aux || this->starting_up_()) {
     ESP_LOGI(TAG, "Starting sequence #%lu: target %.0fF — waiting for the normal display",
              (unsigned long) this->sequence_count_, target);
     this->transition_to_(InjectorPhase::WAITING);
@@ -230,6 +231,11 @@ void ButtonInjector::refresh() {
     return;
   }
 
+  if (this->starting_up_()) {
+    ESP_LOGW(TAG, "Cannot refresh — the spa is starting up");
+    return;
+  }
+
   if (this->single_temp_()) {
     if (!this->panel_quiet_()) {
       ESP_LOGW(TAG, "Cannot refresh — another Temp press now would change the setpoint");
@@ -285,6 +291,9 @@ bool ButtonInjector::request_temperature_when_settled(float target) {
   if (!this->is_configured() || target < TEMP_FLOOR || target > TEMP_CEILING) {
     return this->request_temperature(target);  // refuses it, and logs why
   }
+  if (this->is_busy()) {
+    ESP_LOGI(TAG, "Will change to %.0fF after the current change (phase: %s)", target, phase_to_string(this->phase_));
+  }
   this->queued_target_ = target;
   this->queued_ms_ = millis();
   this->queued_wait_ms_ = SETTLE_MS;
@@ -335,10 +344,31 @@ void ButtonInjector::loop() {
 
 // --- Phase loops ---
 
+void ButtonInjector::log_held_(uint32_t now) {
+  const bool priming = this->priming_();
+  if (this->held_ && priming == this->held_for_priming_ && now - this->held_logged_ms_ < HELD_LOG_MS) return;
+  this->held_ = true;
+  this->held_for_priming_ = priming;
+  this->held_logged_ms_ = now;
+  ESP_LOGI(TAG, "Holding the change to %.0fF on purpose: %s. It will go ahead when that is over.",
+           this->target_temp_,
+           priming ? "the spa is priming (Pr), and pressing Temp would end that early"
+                   : "the spa or the ESP32 has just started, so numbers on the display may be startup codes");
+}
+
 void ButtonInjector::loop_waiting_() {
   const uint32_t now = millis();
+  if (this->starting_up_()) this->log_held_(now);
+  if (this->priming_()) {
+    this->phase_start_ms_ = now;  // takes minutes, and is not a failure
+    return;
+  }
   const bool after_aux = this->last_aux_press_ms_ != 0 && now - this->last_aux_press_ms_ < PANEL_QUIET_MS;
-  if (this->panel_quiet_() && !after_aux) {
+  if (this->panel_quiet_() && !after_aux && !this->starting_up_()) {
+    if (this->held_) {
+      this->held_ = false;
+      ESP_LOGI(TAG, "Startup is over: going ahead with the change to %.0fF", this->target_temp_);
+    }
     this->start_attempt_();
   } else if (now - this->phase_start_ms_ >= WAIT_TIMEOUT_MS) {
     this->finish_sequence_(InjectorResult::TIMEOUT, "panel never went quiet");
@@ -658,7 +688,7 @@ void ButtonInjector::loop_retrying_() {
     // D-01: Always re-probe from scratch -- invalidate cache
     this->forget_setpoint_();
     this->probed_setpoint_ = NAN;
-    this->transition_to_(this->single_temp_() ? InjectorPhase::WAITING : InjectorPhase::PROBING);
+    this->transition_to_(this->single_temp_() || this->starting_up_() ? InjectorPhase::WAITING : InjectorPhase::PROBING);
   }
 }
 
@@ -761,6 +791,19 @@ void ButtonInjector::note_display() {
     this->quiet_since_ms_ = now;
   }
   this->last_frame_ms_ = now;
+}
+
+void ButtonInjector::note_priming() { this->priming_ms_ = millis(); }
+
+bool ButtonInjector::priming_() const {
+  return this->priming_ms_ != 0 && millis() - this->priming_ms_ < STARTUP_OVER_MS;
+}
+
+void ButtonInjector::note_startup_number() { this->startup_number_ms_ = millis(); }
+
+bool ButtonInjector::starting_up_() const {
+  return this->priming_() ||
+         (this->startup_number_ms_ != 0 && millis() - this->startup_number_ms_ < STARTUP_OVER_MS);
 }
 
 bool ButtonInjector::panel_quiet_() const {

@@ -165,6 +165,12 @@ class ButtonInjector {
   /// frame feeds.
   void note_display();
 
+  /// Tell the injector the display shows Pr. A Temp press would end priming early,
+  /// so commands wait until it is over. Light and Jets still work.
+  void note_priming();
+  /// The same for a number that may be one of those shown before Pr.
+  void note_startup_number();
+
   /// Tell the injector a set-mode number was replaced by another number with no
   /// blank between them, so it was never confirmed. After one of our sequences
   /// the panel shows only the verified setpoint and then the water temperature;
@@ -208,6 +214,11 @@ class ButtonInjector {
   static constexpr uint32_t AUX_WAIT_MS = 30000;
   /// Longer than this without a frame and a blank could have been missed.
   static constexpr uint32_t DISPLAY_GAP_MS = 500;
+  /// Startup is over once Pr or its numbers have been gone this long.
+  static constexpr uint32_t STARTUP_OVER_MS = 1000;
+  /// How often to log that a command is being held: priming takes minutes, and
+  /// someone may open the log half way through.
+  static constexpr uint32_t HELD_LOG_MS = 30000;
 
   /// How long to wait for the panel to go quiet before giving up on an attempt.
   static constexpr uint32_t WAIT_TIMEOUT_MS = 20000;
@@ -272,6 +283,11 @@ class ButtonInjector {
   uint32_t queued_wait_ms_{0};     // how long it must stay unchanged
   uint32_t last_frame_ms_{0};      // millis() of the last readable frame
   uint32_t quiet_since_ms_{0};     // start of unbroken frames with no blank
+  uint32_t priming_ms_{0};         // millis() when Pr was last on the display, 0 = never
+  uint32_t startup_number_ms_{0};  // the same for a possible startup number
+  bool held_{false};               // this command has been held for the startup
+  bool held_for_priming_{false};   // the reason that was last logged
+  uint32_t held_logged_ms_{0};     // when that was last logged
   // The setpoint the injector itself last VERIFIED on the panel, and when it was
   // last confirmed. Only this may short-circuit a command. NAN = nothing trusted.
   float trusted_setpoint_{NAN};
@@ -312,6 +328,7 @@ class ButtonInjector {
   bool single_temp_() const { return this->temp_pin_ != nullptr; }
   GPIOPin *temp_pin_for_(bool up) const;
   void start_attempt_();
+  void log_held_(uint32_t now);
   void restart_(const std::string &reason);
   bool flash_may_be_over_() const;
   void loop_waiting_();
@@ -328,6 +345,8 @@ class ButtonInjector {
   WaitingPress *waiting_press_(PanelButton button);
   const WaitingPress *waiting_press_(PanelButton button) const;
   bool panel_quiet_() const;
+  bool priming_() const;
+  bool starting_up_() const;
   void press_pin_(GPIOPin *pin);
   void release_pin_(GPIOPin *pin);
   void release_all_pins_();

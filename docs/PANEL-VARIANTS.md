@@ -250,6 +250,27 @@ doesn't know it. To give **Hot Tub Setpoint** a value straight away:
 
 `tublemetry-single-temp.yaml` sets it to 100. Left out, the number stays unknown.
 
+## What the display shows at power-up
+
+Recorded on the VS500Z:
+
+| Display | How long | Meaning |
+|---------|----------|---------|
+| `100`, `61`, `43` | 3 seconds each, with blanks between | Software ID. The last number is the version |
+| `24` | 6 seconds | Not certain. Possibly the 240V setting |
+| `Pr` | Up to about 4 minutes | Priming. Pressing Temp ends it early |
+| `--` | 2 minutes | Water temperature not known yet |
+| Water temperature | | Normal display |
+
+- **The startup numbers can't be told from temperatures by value**, only by how long they
+  last. So after the spa or the ESP32 starts, the first water temperature must stay on
+  the display for 10 seconds. After that, 3 seconds is enough.
+- **Temperature commands wait** until the startup numbers and `Pr` are gone. An automation
+  can set the temperature right after a power cut without ending priming early. While one
+  waits, the log says so every 30 seconds (`Holding the change to 97F on purpose`), and
+  **Hot Tub Injection Phase** shows `waiting`.
+- Light, Jets and the plain **Temp** test button still work during `Pr`.
+
 ## Boards this does not apply to
 
 **Don't connect this circuit to SZ or DZ models**, such as the [VS501SZ][vs501sz] and

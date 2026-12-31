@@ -42,6 +42,7 @@
 
 #include "esphome/core/component.h"
 #include "esphome/core/gpio.h"
+#include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 #include "esp_system.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
@@ -73,6 +74,7 @@ static bool chance(int percent) { return percent > 0 && rnd(1, 100) <= percent; 
 static bool g_single = false;  // one Temp button
 static bool g_follow = false;  // follow_panel: true
 static float g_power_on = NAN;  // power_on_setpoint
+static bool g_cold = false;  // the spa has just got power, else it was already running normally
 
 static const uint32_t LOOP_MS = 16;
 // Below this the new setpoint was on the display for fewer frames than the
@@ -95,6 +97,7 @@ struct Panel {
   int setpoint, water;
   uint32_t reg_ms{70}, half_ms{500}, hold_ms{4250}, phase{0};
   Faults faults;
+  std::string fixed;       // shown instead of the water temperature: "Pr", "--", a startup number
   bool heater{true};
   bool light{false};
   int pump{1};             // 0 off, 1 low, 2 high
@@ -191,6 +194,7 @@ struct Panel {
       if (k < 1000) return " Ec";
       if (faults.economy_blank && (k < 1200 || k > 1800)) return "   ";
     }
+    if (!set_mode && !fixed.empty()) return std::string(3 - fixed.size(), ' ') + fixed;
     char buf[8];
     snprintf(buf, sizeof(buf), "%3d", value);
     return buf;
@@ -263,6 +267,10 @@ struct Firmware {
     display.set_power_on_setpoint(g_power_on);
     display.set_temperature_sensor(&water);
     display.setup();
+    if (!g_cold) {
+      display.water_temp_gate_.starting_ = false;
+      display.water_temp_gate_.last_frame_ms_ = g_now;
+    }
   }
 };
 
@@ -352,6 +360,10 @@ static int run_script() {
       g_single = true;
     } else if (op == "follow") {
       g_follow = true;
+    } else if (op == "log") {
+      stub_show_info = true;
+    } else if (op == "cold") {
+      g_cold = true;
     } else if (op == "power_on_setpoint") {
       in >> g_power_on;
     } else if (op == "flash") {  // left over from an earlier run
@@ -400,6 +412,10 @@ static int run_script() {
       int t;
       in >> t;
       s->fw->number.control(static_cast<float>(t));
+    } else if (op == "show") {  // "show water" goes back to normal
+      std::string what;
+      in >> what;
+      s->panel.fixed = what == "water" ? "" : what;
     } else if (op == "wait") {
       waited = s->wait();
     } else if (op == "press") {

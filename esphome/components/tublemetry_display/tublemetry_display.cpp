@@ -368,6 +368,9 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
         this->temperature_sensor_->publish_state(water);
       }
     }
+    if (this->water_temp_gate_.maybe_startup_code() && this->injector_ != nullptr) {
+      this->injector_->note_startup_number();
+    }
   } else if (stripped == "OH") {
     state = "OH";
   } else if (stripped == "ICE") {
@@ -378,6 +381,11 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
     state = "sleep";
   } else if (stripped == "St" || stripped == "5t") {
     state = "standby";
+  } else if (stripped == "Pr") {
+    state = "priming";
+    if (this->injector_ != nullptr) {
+      this->injector_->note_priming();
+    }
   } else if (stripped == "--" || stripped == "---") {
     state = "startup";
   } else if (stripped.empty()) {
@@ -412,7 +420,7 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
   }
 
   if (!is_numeric) {
-    this->water_temp_gate_.interrupt();
+    this->water_temp_gate_.interrupt(millis(), !stripped.empty());
     if (!stripped.empty()) this->setpoint_follower_.feed_code(millis());
   }
 

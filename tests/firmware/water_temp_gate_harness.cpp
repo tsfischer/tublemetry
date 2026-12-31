@@ -45,7 +45,7 @@ int main() {
       if (gate.feed_numeric(static_cast<float>(std::atoi(stripped.c_str())), now, &out))
         std::printf("PUBLISH %u %.0f\n", now, out);
     } else {
-      gate.interrupt();
+      gate.interrupt(now);
     }
   }
   return 0;

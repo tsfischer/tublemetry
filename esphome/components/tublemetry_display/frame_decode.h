@@ -50,10 +50,10 @@ static constexpr SegEntry SEVEN_SEG_TABLE[] = {
     {0x4F, 'E'},  // confirmed (Ec mode capture 2026-03-20)
     {0x0D, 'c'},  // confirmed (Ec mode capture 2026-03-20)
     {0x0F, 't'},  // confirmed (St mode capture 2026-03-20)
-    {0x67, 'P'},  // unverified (GS510SZ reference)
-    {0x01, '-'},  // unverified (GS510SZ reference)
+    {0x67, 'P'},  // confirmed (Pr at power-up, VS500Z 2026-12-31)
+    {0x01, '-'},  // confirmed (after Pr, VS500Z 2026-12-31)
     {0x03, '-'},  // unverified (alternate dash encoding)
-    {0x05, 'r'},  // unverified (GS510SZ reference)
+    {0x05, 'r'},  // confirmed (Pr at power-up, VS500Z 2026-12-31)
     {0x1D, 'o'},  // unverified (GS510SZ reference)
 };
 // SEVEN_SEG_TABLE_END

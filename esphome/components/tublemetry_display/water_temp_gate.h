@@ -27,19 +27,26 @@ class WaterTempGate {
   // Longer than SET_MODE_TIMEOUT_MS (2000) and several flash periods, far
   // shorter than any real temperature change (fastest observed: ~1F / 13 min).
   static constexpr uint32_t STABLE_MS = 3000;
+  // When the spa gets power it shows its software ID and other numbers, for up to
+  // 6 s each (measured on a VS500Z). So the first reading must last longer.
+  static constexpr uint32_t STARTUP_STABLE_MS = 10000;
+  // No frames for this long means that the spa may have lost power.
+  static constexpr uint32_t STARTUP_GAP_MS = 1000;
 
   // Feed every classified numeric frame. Returns true, with the value in *out,
   // when a newly qualified value should be published. Each value is published
   // once; an unchanged reading after an interruption is not re-sent.
   bool feed_numeric(float temp, uint32_t now_ms, float *out) {
+    this->note_frame_(now_ms);
     if (std::isnan(this->candidate_) || temp != this->candidate_) {
       this->candidate_ = temp;
       this->since_ms_ = now_ms;
       return false;
     }
     // Unsigned subtraction stays correct across the millis() wrap.
-    if (now_ms - this->since_ms_ < STABLE_MS)
+    if (now_ms - this->since_ms_ < (this->starting_ ? STARTUP_STABLE_MS : STABLE_MS))
       return false;
+    this->starting_ = false;
     if (!std::isnan(this->published_) && temp == this->published_)
       return false;
     this->published_ = temp;
@@ -48,12 +55,31 @@ class WaterTempGate {
   }
 
   // Feed every non-numeric frame (blank, OH, Ec, ...). Breaks the current run.
-  void interrupt() { this->candidate_ = NAN; }
+  // letters: the frame showed letters or dashes, which come after the startup numbers.
+  void interrupt(uint32_t now_ms, bool letters = false) {
+    this->note_frame_(now_ms);
+    if (letters) this->codes_over_ = true;
+    this->candidate_ = NAN;
+  }
+
+  /// True while a number on the display may be a startup code.
+  bool maybe_startup_code() const { return this->starting_ && !this->codes_over_; }
 
   /// The last water temperature published, or NAN.
   float published() const { return this->published_; }
 
  protected:
+  void note_frame_(uint32_t now_ms) {
+    if (now_ms - this->last_frame_ms_ >= STARTUP_GAP_MS) {
+      this->starting_ = true;
+      this->codes_over_ = false;
+      this->candidate_ = NAN;
+    }
+    this->last_frame_ms_ = now_ms;
+  }
+  bool starting_{true};
+  bool codes_over_{false};
+  uint32_t last_frame_ms_{0};
   float candidate_{NAN};
   uint32_t since_ms_{0};
   float published_{NAN};

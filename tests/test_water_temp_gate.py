@@ -40,6 +40,7 @@ HARNESS = Path(__file__).resolve().parent / "firmware" / "water_temp_gate_harnes
 
 FRAME_MS = 16  # ~60 Hz
 STABLE_MS = 3000
+STARTUP_STABLE_MS = 10_000
 
 CXX = shutil.which("clang++") or shutil.which("g++")
 pytestmark = pytest.mark.skipif(CXX is None, reason="no host C++ compiler")
@@ -162,9 +163,9 @@ class TestOneDegreeSteps:
 
 class TestStabilityWindow:
     def test_first_value_after_boot_waits_for_the_window(self, gate_bin):
-        pubs = run(gate_bin, frames([(0, "100")], end_s=10))
+        pubs = run(gate_bin, frames([(0, "100")], end_s=15))
         assert len(pubs) == 1
-        assert STABLE_MS <= pubs[0][0] < STABLE_MS + 2 * FRAME_MS
+        assert STARTUP_STABLE_MS <= pubs[0][0] < STARTUP_STABLE_MS + 2 * FRAME_MS
 
     def test_value_shorter_than_window_is_never_published(self, gate_bin):
         # 2.9 s on, 0.5 s blank, repeated: slower than any real flash, still blocked.
