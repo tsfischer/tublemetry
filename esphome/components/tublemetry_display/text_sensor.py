@@ -4,6 +4,7 @@ Exposes diagnostic text sensors:
   - display_string: assembled display string (e.g. "104", "OH", "--")
   - raw_hex: raw hex bytes (e.g. "FE 06 70 30 00 06 70 00")
   - display_state: display state classification (e.g. "temperature", "OH")
+  - fault: fault code and its meaning (e.g. "LF: Repeated low water flow. ..."), or "No fault"
   - digit_values: per-digit breakdown (e.g. "8|?|7|1| |?|7| ")
   - last_update: ISO 8601 timestamp of last display frame processed
   - last_command_result: injection result (none/success/timeout/failed/budget_exceeded)
@@ -23,6 +24,7 @@ CONF_DISPLAY_STRING = "display_string"
 CONF_RAW_HEX = "raw_hex"
 CONF_DISPLAY_STATE = "display_state"
 CONF_DIGIT_VALUES = "digit_values"
+CONF_FAULT = "fault"
 CONF_LAST_UPDATE = "last_update"
 CONF_VERSION = "version"
 CONF_LAST_COMMAND_RESULT = "last_command_result"
@@ -42,6 +44,10 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_DISPLAY_STATE): text_sensor.text_sensor_schema(
             icon="mdi:state-machine",
             entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+        ),
+        # Not diagnostic: this one is for dashboards and alerts
+        cv.Optional(CONF_FAULT): text_sensor.text_sensor_schema(
+            icon="mdi:alert-circle-outline",
         ),
         cv.Optional(CONF_DIGIT_VALUES): text_sensor.text_sensor_schema(
             icon="mdi:numeric",
@@ -81,6 +87,10 @@ async def to_code(config):
     if conf := config.get(CONF_DISPLAY_STATE):
         sens = await text_sensor.new_text_sensor(conf)
         cg.add(parent.set_display_state_sensor(sens))
+
+    if conf := config.get(CONF_FAULT):
+        sens = await text_sensor.new_text_sensor(conf)
+        cg.add(parent.set_fault_sensor(sens))
 
     if conf := config.get(CONF_DIGIT_VALUES):
         sens = await text_sensor.new_text_sensor(conf)

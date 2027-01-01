@@ -318,6 +318,7 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
   }
 
   std::string state;
+  const FaultCode *fault = nullptr;
 
   // Check if it's a 2-3 digit numeric string (temperature reading)
   bool is_numeric = !stripped.empty() && stripped.length() >= 2 && stripped.length() <= 3;
@@ -371,12 +372,9 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
     if (this->water_temp_gate_.maybe_startup_code() && this->injector_ != nullptr) {
       this->injector_->note_startup_number();
     }
-  } else if (stripped == "0H") {
-    // OH: O and 0 light the same segments, and so do I and 1, so both decode as digits.
-    state = "OH";
-  } else if (stripped == "1CE" || stripped == "1C" || stripped == "1cE" || stripped == "1c") {
-    // Balboa's 500Z guide draws IC with a large C. Nobody has captured it, so accept both.
-    state = "ICE";
+  } else if (const FaultCode *code = find_fault(stripped.c_str())) {
+    fault = code;
+    state = std::strcmp(code->code, "IC") == 0 ? "ICE" : code->code;
   } else if (stripped == "Ec") {
     state = "economy";
   } else if (stripped == "SL" || stripped == "5L") {
@@ -421,6 +419,13 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
     state = "unknown";
   }
 
+  if (fault == nullptr) {
+    this->faults_.feed_other(is_numeric, millis());
+  } else if (this->stable_count_ >= FaultTracker::STABLE_FRAMES) {
+    this->faults_.feed_fault(fault, millis());
+  }
+  this->publish_fault_();
+
   if (!is_numeric) {
     this->water_temp_gate_.interrupt(millis(), !stripped.empty());
     if (!stripped.empty()) this->setpoint_follower_.feed_code(millis());
@@ -442,6 +447,24 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
     }
     ESP_LOGD(TAG, "Display state: %s", state.c_str());
   }
+}
+
+void TublemetryDisplay::publish_fault_() {
+  if (this->injector_ != nullptr) {
+    const FaultCode *holding = this->faults_.holding_buttons(millis());
+    this->injector_->note_fault(holding != nullptr ? holding->code : nullptr);
+  }
+
+  const FaultCode *fault = this->faults_.fault();
+  const std::string text = fault == nullptr ? "No fault" : std::string(fault->code) + ": " + fault->meaning;
+  if (text == this->last_fault_) return;
+  if (fault != nullptr) {
+    ESP_LOGW(TAG, "Spa fault %s", text.c_str());
+  } else if (!this->last_fault_.empty()) {
+    ESP_LOGI(TAG, "Spa fault is gone");
+  }
+  this->last_fault_ = text;
+  if (this->fault_sensor_ != nullptr) this->fault_sensor_->publish_state(text);
 }
 
 /// Publish current timestamp to the last_update sensor.

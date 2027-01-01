@@ -199,10 +199,11 @@ struct Panel {
     snprintf(buf, sizeof(buf), "%3d", value);
     return buf;
   }
+  bool raw_on{false};
   uint32_t raw{0};  // digit segments sent as they are, instead of text()
 
   uint32_t frame() const {
-    if (raw != 0) return raw | shown_status;
+    if (raw_on) return raw | shown_status;
     const std::string s = text();
     uint32_t seg[3];
     for (int i = 0; i < 3; i++) {
@@ -222,7 +223,7 @@ struct Panel {
 struct Firmware {
   InternalGPIOPin up, down, temp, light, jets, clock_pin, data_pin;
   TublemetrySetpoint number;
-  text_sensor::TextSensor phase, result, state;
+  text_sensor::TextSensor phase, result, state, fault;
   sensor::Sensor detected, water;
   ButtonInjector injector;
   TublemetryDisplay display;
@@ -266,6 +267,7 @@ struct Firmware {
     display.set_circulation_switch(&circulation);
     display.set_detected_setpoint_sensor(&detected);
     display.set_display_state_sensor(&state);
+    display.set_fault_sensor(&fault);
     display.set_setpoint_number(&number);
     display.set_follow_panel(g_follow);
     display.set_power_on_setpoint(g_power_on);
@@ -347,7 +349,7 @@ static void report(Sim &s, uint32_t ms) {
             << " sw_light=" << (s.fw->light_switch.publishes ? s.fw->light_switch.state : -1)
             << " sw_circ=" << (s.fw->circulation.publishes ? s.fw->circulation.state : -1)
             << " circ_changes=" << s.fw->circulation.publishes
-            << " sw_busy=" << (s.fw->light_switch.is_busy() || s.fw->circulation.is_busy()) << " visible_ms=" << s.panel.visible_ms << " writes=" << g_flash.writes << " busy=" << s.fw->injector.is_busy() << " ms=" << ms << " phases=" << p.str() << "\n";
+            << " sw_busy=" << (s.fw->light_switch.is_busy() || s.fw->circulation.is_busy()) << " visible_ms=" << s.panel.visible_ms << " writes=" << g_flash.writes << " busy=" << s.fw->injector.is_busy() << " ms=" << ms << " phases=" << p.str() << " fault=" << s.fw->fault.state.substr(0, s.fw->fault.state.find(':')).substr(0, 2) << "\n";
 }
 
 // One command per line; see the Python tests for use.
@@ -364,6 +366,10 @@ static int run_script() {
       g_single = true;
     } else if (op == "follow") {
       g_follow = true;
+    } else if (op == "warn") {
+      stub_show_warnings = true;
+    } else if (op == "clear_segments") {
+      s->panel.raw_on = false;
     } else if (op == "log") {
       stub_show_info = true;
     } else if (op == "cold") {
@@ -424,6 +430,7 @@ static int run_script() {
       uint32_t a, b, c;
       in >> std::hex >> a >> b >> c;
       s->panel.raw = (a << 17) | (b << 10) | (c << 3);
+      s->panel.raw_on = true;
     } else if (op == "wait") {
       waited = s->wait();
     } else if (op == "press") {

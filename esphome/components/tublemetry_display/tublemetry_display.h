@@ -7,6 +7,7 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "button_injector.h"
+#include "fault_codes.h"
 #include "panel_switch.h"
 #include "setpoint_follower.h"
 #include "esphome/core/preferences.h"
@@ -67,6 +68,8 @@ class TublemetryDisplay : public Component {
   /// this one after a power-up, else the last one it had. For display only, the
   /// injector never relies on it.
   void set_power_on_setpoint(float setpoint) { this->power_on_setpoint_ = setpoint; }
+  /// The fault code on the display and what it means, or "No fault".
+  void set_fault_sensor(text_sensor::TextSensor *s) { this->fault_sensor_ = s; }
   void set_digit_values_sensor(text_sensor::TextSensor *s) { this->digit_values_sensor_ = s; }
   void set_last_update_sensor(text_sensor::TextSensor *s) { this->last_update_sensor_ = s; }
   void set_version_sensor(text_sensor::TextSensor *s) { this->version_sensor_ = s; }
@@ -143,6 +146,11 @@ class TublemetryDisplay : public Component {
   // Decides which numeric frames are real water temperature (temperature_sensor_)
   WaterTempGate water_temp_gate_;
 
+  // Fault codes: what fault_sensor_ says, and whether buttons may be pressed
+  FaultTracker faults_;
+  std::string last_fault_;
+  text_sensor::TextSensor *fault_sensor_{nullptr};
+
   // Keeps setpoint_number_ in step with the panel (follow_panel)
   bool follow_panel_{false};
   SetpointFollower setpoint_follower_;
@@ -174,6 +182,7 @@ class TublemetryDisplay : public Component {
   void process_frame_(uint32_t frame_bits);
   void classify_display_state_(const std::string &display_str);
   void publish_timestamp_();
+  void publish_fault_();
 };
 
 }  // namespace tublemetry_display

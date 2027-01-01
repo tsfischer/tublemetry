@@ -168,6 +168,10 @@ class ButtonInjector {
   /// Tell the injector the display shows Pr. A Temp press would end priming early,
   /// so commands wait until it is over. Light and Jets still work.
   void note_priming();
+  /// Tell the injector which fault the display shows, nullptr for none. On several of
+  /// them any button restarts a spa that shut itself down, so nothing is pressed until
+  /// it is gone. Commands are refused, not kept: a fault can last for days.
+  void note_fault(const char *code);
   /// The same for a number that may be one of those shown before Pr.
   void note_startup_number();
 
@@ -283,6 +287,7 @@ class ButtonInjector {
   uint32_t queued_wait_ms_{0};     // how long it must stay unchanged
   uint32_t last_frame_ms_{0};      // millis() of the last readable frame
   uint32_t quiet_since_ms_{0};     // start of unbroken frames with no blank
+  const char *fault_{nullptr};     // fault code that stops all presses
   uint32_t priming_ms_{0};         // millis() when Pr was last on the display, 0 = never
   uint32_t startup_number_ms_{0};  // the same for a possible startup number
   bool held_{false};               // this command has been held for the startup
@@ -346,6 +351,7 @@ class ButtonInjector {
   const WaitingPress *waiting_press_(PanelButton button) const;
   bool panel_quiet_() const;
   bool priming_() const;
+  bool refused_for_fault_(const char *what);
   bool starting_up_() const;
   void press_pin_(GPIOPin *pin);
   void release_pin_(GPIOPin *pin);

@@ -68,6 +68,12 @@ SEVEN_SEG_TABLE: dict[int, str] = {
     # Unverified (not yet seen on a display)
     0x03: "-",  # g,f -- alternate dash encoding
     0x4E: "C",  # a,d,e,f -- for the ICE freeze display
+    0x77: "A",  # a,b,c,e,f,g -- for SA
+    0x1F: "b",  # c,d,e,f,g -- for Sb
+    0x3D: "d",  # b,c,d,e,g -- for dr and dY
+    0x47: "F",  # a,e,f,g -- for LF
+    0x15: "n",  # c,e,g -- for Sn
+    0x3B: "Y",  # b,c,d,f,g -- for dY
     0x1D: "o",  # c,d,e,g (lowercase o)
 }
 

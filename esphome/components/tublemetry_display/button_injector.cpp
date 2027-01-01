@@ -82,6 +82,7 @@ bool ButtonInjector::request_temperature(float target) {
     ESP_LOGW(TAG, "Cannot set temperature — injection pins not configured");
     return false;
   }
+  if (this->refused_for_fault_("Temp")) return false;
 
   if (this->phase_ == InjectorPhase::BUTTON_PRESS && target >= TEMP_FLOOR && target <= TEMP_CEILING) {
     this->queued_target_ = target;  // half a second at most; loop() picks it up
@@ -163,6 +164,7 @@ void ButtonInjector::press_once(PanelButton button) {
     press->keep = true;
     return;
   }
+  if (this->refused_for_fault_(name)) return;
   if (this->is_busy()) {
     ESP_LOGW(TAG, "Cannot press %s — sequence in progress (phase: %s)", name, phase_to_string(this->phase_));
     return;
@@ -190,6 +192,7 @@ bool ButtonInjector::request_press(PanelButton button) {
     ESP_LOGW(TAG, "Cannot press %s — this panel has no pin for it", button_to_string(button));
     return false;
   }
+  if (this->refused_for_fault_(button_to_string(button))) return false;
   if (!press->waiting) {  // loop_waiting_presses_() takes it from here
     press->waiting = true;
     press->keep = false;
@@ -224,6 +227,8 @@ void ButtonInjector::refresh() {
     ESP_LOGW(TAG, "Cannot refresh — injection pins not configured");
     return;
   }
+
+  if (this->refused_for_fault_("Temp")) return;
 
   if (this->is_busy()) {
     ESP_LOGW(TAG, "Cannot refresh — sequence in progress (phase: %s)",
@@ -288,7 +293,7 @@ void ButtonInjector::start_adjusting_(float from_setpoint) {
 // --- Main loop ---
 
 bool ButtonInjector::request_temperature_when_settled(float target) {
-  if (!this->is_configured() || target < TEMP_FLOOR || target > TEMP_CEILING) {
+  if (!this->is_configured() || this->fault_ != nullptr || target < TEMP_FLOOR || target > TEMP_CEILING) {
     return this->request_temperature(target);  // refuses it, and logs why
   }
   if (this->is_busy()) {
@@ -791,6 +796,26 @@ void ButtonInjector::note_display() {
     this->quiet_since_ms_ = now;
   }
   this->last_frame_ms_ = now;
+}
+
+void ButtonInjector::note_fault(const char *code) {
+  const bool started = this->fault_ == nullptr && code != nullptr;
+  this->fault_ = code;
+  if (!started) return;
+  bool waiting = this->temperature_waiting();
+  for (const WaitingPress &press : this->waiting_presses_) waiting |= press.waiting;
+  if (waiting || (this->is_busy() && this->phase_ != InjectorPhase::COOLDOWN)) {
+    ESP_LOGW(TAG, "Stopping all button presses: the spa shows fault %s", code);
+    this->abort();
+  }
+}
+
+bool ButtonInjector::refused_for_fault_(const char *what) {
+  if (this->fault_ == nullptr) return false;
+  ESP_LOGW(TAG, "Not pressing %s on purpose: the spa shows fault %s, and a press could reset it. Check the spa first.",
+           what, this->fault_);
+  if (this->last_command_result_sensor_ != nullptr) this->last_command_result_sensor_->publish_state("spa_fault");
+  return true;
 }
 
 void ButtonInjector::note_priming() { this->priming_ms_ = millis(); }

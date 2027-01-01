@@ -55,6 +55,12 @@ static constexpr SegEntry SEVEN_SEG_TABLE[] = {
     {0x03, '-'},  // unverified (alternate dash encoding)
     {0x05, 'r'},  // confirmed (Pr at power-up, VS500Z 2026-12-31)
     {0x4E, 'C'},  // unverified (segments a,d,e,f; for the ICE freeze display)
+    {0x77, 'A'},  // unverified (segments a,b,c,e,f,g; for SA)
+    {0x1F, 'b'},  // unverified (segments c,d,e,f,g; for Sb)
+    {0x3D, 'd'},  // unverified (segments b,c,d,e,g; for dr and dY)
+    {0x47, 'F'},  // unverified (segments a,e,f,g; for LF)
+    {0x15, 'n'},  // unverified (segments c,e,g; for Sn)
+    {0x3B, 'Y'},  // unverified (segments b,c,d,f,g; for dY)
     {0x1D, 'o'},  // unverified (GS510SZ reference)
 };
 // SEVEN_SEG_TABLE_END

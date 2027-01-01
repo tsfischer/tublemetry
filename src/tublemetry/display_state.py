@@ -34,6 +34,15 @@ _KNOWN_STATES: dict[str, str] = {
     "1C": "ICE",
     "1cE": "ICE",  # in case the panel uses a small c
     "1c": "ICE",
+    # Other fault codes, see fault_codes.h. S decodes as 5.
+    "HH": "HH",
+    "5A": "SA",
+    "5b": "Sb",
+    "5n": "Sn",
+    "HL": "HL",
+    "LF": "LF",
+    "dr": "dr",
+    "dY": "dY",
     "--": "startup",
     "---": "startup",
 }

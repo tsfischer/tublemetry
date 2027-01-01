@@ -124,6 +124,8 @@ Confirmed via logic analyzer ladder capture (temperatures 86-105F + mode display
 | 0x01 | - | g | `--` (water temperature not known yet) |
 | 0x4E | C | a,d,e,f | ICE (freeze protection). Not seen on a display yet |
 
+The letters A, b, d, F, n and Y are only used by [fault codes](docs/FAULT-CODES.md) and haven't been seen on a display yet either.
+
 Segment mapping: `bit6=a, bit5=b, bit4=c, bit3=d, bit2=e, bit1=f, bit0=g`
 
 ## Wiring

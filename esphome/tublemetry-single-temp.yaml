@@ -185,6 +185,8 @@ text_sensor:
     display_state:
       name: "Hot Tub Display State"
       entity_category: "diagnostic"
+    fault:
+      name: "Hot Tub Fault"  # the code and what it means, or "No fault"
     digit_values:
       name: "Hot Tub Digit Values"
       entity_category: "diagnostic"
