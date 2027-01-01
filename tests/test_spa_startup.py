@@ -58,6 +58,60 @@ def test_light_and_jets_still_work_while_priming(play):
     assert r["jets"] == 1
 
 
+HELD = "panel 100 98; show Pr; run 9000; ask 97; run 5000;"  # a temperature change waiting for Pr to end
+
+
+@pytest.mark.parametrize("panel", ["single;", ""])
+@pytest.mark.parametrize("button,count", [("light", "lights"), ("jets", "jets")])
+def test_light_and_jets_work_while_a_temperature_change_is_held(play, panel, button, count):
+    """Found on the spa on 2027-01-01: they waited for the held change, so for minutes."""
+    held, after = play(panel + HELD + f"{button}; run 2000; report; {button}; run 2000; report;"
+                       "run 60000; show water; wait; run 9000; report")[-3:][0::2]
+    assert (held[count], held["presses"]) == (1, 0)
+    assert (after[count], after["result"], after["panel"]) == (2, "success", 97)
+    assert after["mode_changes"] == 0
+
+
+@pytest.mark.parametrize("ends_at", range(0, 4000, 250))
+def test_priming_ends_around_a_light_press(play, ends_at):
+    """Light then Temp, or Temp then Light, too close together would change the heating mode."""
+    r = play("single;" + HELD + f"light; run {ends_at}; show water; wait; run 9000; report")[-1]
+    assert (r["lights"], r["mode_changes"], r["result"], r["panel"]) == (1, 0, "success", 97)
+
+
+def test_the_switches_work_while_a_temperature_change_is_held(play):
+    r = play("single;" + HELD.replace("show Pr", "set heater 0; set pump 0; show Pr") + "lamp on; run 4000; circ on; run 4000; circ off; run 12000; report;"
+             "show water; wait; run 9000; report")
+    assert (r[0]["lights"], r[0]["jets"], r[0]["presses"]) == (1, 3, 0)  # off goes through high
+    assert (r[1]["lights"], r[1]["jets"], r[1]["result"], r[1]["panel"]) == (1, 3, "success", 97)
+
+
+def test_the_temp_button_can_end_priming_while_a_change_is_held(play):
+    r = play("single;" + HELD + "temp; run 1000; report; show water; wait; run 9000; report")
+    assert r[0]["presses"] == 1
+    assert (r[1]["result"], r[1]["panel"], r[1]["mode_changes"]) == ("success", 97, 0)
+
+
+def test_the_held_change_keeps_its_distance_from_a_light_press(play):
+    r = play("single;" + HELD + "light; run 400; show water; run 2700; report; wait; report")
+    assert (r[0]["lights"], r[0]["presses"]) == (1, 0)
+    assert r[1]["panel"] == 97
+
+
+def test_only_a_startup_hold_can_be_interrupted(play):
+    """An ordinary change waiting its few seconds after Jets still refuses the Temp button."""
+    r = play("single; panel 100 98; run 5000; jets; run 800; cmd 97; run 100; temp; run 700; report; wait; report")
+    r = [row for row in r if "panel" in row]
+    assert (r[0]["jets"], r[0]["presses"]) == (1, 0)
+    assert (r[1]["result"], r[1]["panel"]) == ("success", 97)
+
+
+@pytest.mark.parametrize("button", ["light", "temp"])
+def test_stopping_during_such_a_press_also_stops_the_held_change(play, button):
+    r = play("single;" + HELD + f"{button}; run 400; abort; show water; run 30000; report")[-1]
+    assert (r["busy"], r["panel"]) == (0, 100)
+
+
 def test_no_refresh_while_priming(play):
     r = play("single; panel 100 98; show Pr; run 9000; refresh; run 9000; report")[-1]
     assert r["presses"] == 0

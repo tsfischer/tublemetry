@@ -113,10 +113,12 @@ class ButtonInjector {
   /// A target is waiting to settle, or for the current sequence to end.
   bool temperature_waiting() const { return !std::isnan(this->queued_target_); }
 
-  /// Fire a single raw button press for hardware validation. Only works when IDLE.
+  /// Fire a single raw button press for hardware validation. Only works when IDLE, or
+  /// while a temperature change is held for the startup.
   void press_once(bool temp_up) { this->press_once(temp_up ? PanelButton::TEMP_UP : PanelButton::TEMP_DOWN); }
 
-  /// Press one named button once. Temp presses only work when IDLE.
+  /// Press one named button once. Temp presses only work when IDLE, or while a
+  /// temperature change is held for the startup.
   ///
   /// Temp followed by Light changes the heating mode, and Temp followed by Jets
   /// opens filter programming. So Light and Jets wait until the panel is quiet
@@ -166,7 +168,7 @@ class ButtonInjector {
   void note_display();
 
   /// Tell the injector the display shows Pr. A Temp press would end priming early,
-  /// so commands wait until it is over. Light and Jets still work.
+  /// so commands wait until it is over. Light and Jets still work, also meanwhile.
   void note_priming();
   /// Tell the injector which fault the display shows, nullptr for none. On several of
   /// them any button restarts a spa that shut itself down, so nothing is pressed until
@@ -291,6 +293,7 @@ class ButtonInjector {
   uint32_t priming_ms_{0};         // millis() when Pr was last on the display, 0 = never
   uint32_t startup_number_ms_{0};  // the same for a possible startup number
   bool held_{false};               // this command has been held for the startup
+  bool resume_waiting_{false};     // set at the start of each press: go back to WAITING after it
   bool held_for_priming_{false};   // the reason that was last logged
   uint32_t held_logged_ms_{0};     // when that was last logged
   // The setpoint the injector itself last VERIFIED on the panel, and when it was
@@ -353,6 +356,8 @@ class ButtonInjector {
   bool priming_() const;
   bool refused_for_fault_(const char *what);
   bool starting_up_() const;
+  bool holding_() const;
+  void press_done_(InjectorPhase next);
   void press_pin_(GPIOPin *pin);
   void release_pin_(GPIOPin *pin);
   void release_all_pins_();

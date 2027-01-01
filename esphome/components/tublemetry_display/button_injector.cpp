@@ -165,13 +165,14 @@ void ButtonInjector::press_once(PanelButton button) {
     return;
   }
   if (this->refused_for_fault_(name)) return;
-  if (this->is_busy()) {
+  if (this->is_busy() && !this->holding_()) {
     ESP_LOGW(TAG, "Cannot press %s — sequence in progress (phase: %s)", name, phase_to_string(this->phase_));
     return;
   }
   this->press_button_ = button;
   this->forget_setpoint_();  // test press changes real setpoint — probe on next sequence
   ESP_LOGI(TAG, "Test press: %s (setpoint cache cleared)", name);
+  this->resume_waiting_ = this->holding_();
   this->transition_to_(InjectorPhase::TEST_PRESS);
 }
 
@@ -608,8 +609,11 @@ void ButtonInjector::loop_cooldown_() {
 
 void ButtonInjector::loop_waiting_presses_() {
   const uint32_t now = millis();
-  // Our own temperature change is worth waiting for, as long as it is going well
-  const bool our_turn = this->is_busy() && this->phase_ != InjectorPhase::RETRYING && this->retry_count_ == 0;
+  // Our own temperature change is worth waiting for, as long as it is going well.
+  // One that is held for the startup is not: that takes minutes.
+  const bool holding = this->holding_();
+  const bool our_turn =
+      this->is_busy() && !holding && this->phase_ != InjectorPhase::RETRYING && this->retry_count_ == 0;
   for (WaitingPress &press : this->waiting_presses_) {
     if (!press.waiting) {
       continue;
@@ -620,7 +624,8 @@ void ButtonInjector::loop_waiting_presses_() {
       press.waiting = false;
       ESP_LOGW(TAG, "Dropped %s press — the panel was busy or unreadable for %ds", button_to_string(press.button),
                (int) (AUX_WAIT_MS / 1000));
-    } else if (this->phase_ == InjectorPhase::IDLE && this->panel_quiet_()) {
+    } else if ((this->phase_ == InjectorPhase::IDLE || this->holding_()) && this->panel_quiet_()) {
+      this->resume_waiting_ = holding;
       this->press_button_ = press.button;
       ESP_LOGI(TAG, "Pressing %s", button_to_string(press.button));
       this->transition_to_(InjectorPhase::BUTTON_PRESS);
@@ -639,8 +644,7 @@ void ButtonInjector::loop_button_press_() {
       this->pin_active_ = false;
       ESP_LOGI(TAG, "Press complete (%s)", button_to_string(this->press_button_));
       // No cooldown after Light or Jets: a temperature change keeps its own distance
-      this->transition_to_(this->phase_ == InjectorPhase::BUTTON_PRESS ? InjectorPhase::IDLE
-                                                                       : InjectorPhase::COOLDOWN);
+      this->press_done_(this->phase_ == InjectorPhase::BUTTON_PRESS ? InjectorPhase::IDLE : InjectorPhase::COOLDOWN);
     }
   } else {
     if (elapsed >= this->inter_press_delay_ms_) {
@@ -649,7 +653,7 @@ void ButtonInjector::loop_button_press_() {
         // Taken back, or someone pressed Temp on the panel since it was accepted.
         // In that case it is still waiting, so it is tried again.
         if (!press->waiting || !this->panel_quiet_()) {
-          this->transition_to_(InjectorPhase::IDLE);
+          this->press_done_(InjectorPhase::IDLE);
           return;
         }
         press->waiting = false;
@@ -660,6 +664,11 @@ void ButtonInjector::loop_button_press_() {
       this->last_action_ms_ = now;
     }
   }
+}
+
+void ButtonInjector::press_done_(InjectorPhase next) {
+  // The held change keeps its own distance from the press, see loop_waiting_()
+  this->transition_to_(this->resume_waiting_ ? InjectorPhase::WAITING : next);
 }
 
 // --- Fresh start (single Temp button) ---
@@ -830,6 +839,8 @@ bool ButtonInjector::starting_up_() const {
   return this->priming_() ||
          (this->startup_number_ms_ != 0 && millis() - this->startup_number_ms_ < STARTUP_OVER_MS);
 }
+
+bool ButtonInjector::holding_() const { return this->phase_ == InjectorPhase::WAITING && this->starting_up_(); }
 
 bool ButtonInjector::panel_quiet_() const {
   const uint32_t now = millis();

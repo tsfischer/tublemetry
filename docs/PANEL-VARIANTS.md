@@ -269,7 +269,8 @@ Recorded on the VS500Z:
   can set the temperature right after a power cut without ending priming early. While one
   waits, the log says so every 30 seconds (`Holding the change to 97F on purpose`), and
   **Hot Tub Injection Phase** shows `waiting`.
-- Light, Jets and the plain **Temp** test button still work during `Pr`.
+- Light, Jets and the plain **Temp** test button still work during `Pr`, also while a
+  temperature command waits.
 
 ## Boards this does not apply to
 
