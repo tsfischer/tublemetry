@@ -22,6 +22,7 @@ struct ESPPreferenceObject {
 };
 struct ESPPreferences {
   template<typename T> ESPPreferenceObject make_preference(uint32_t) { return {}; }
+  bool sync() { return true; }
 };
 extern ESPPreferences *global_preferences;
 inline uint32_t fnv1_hash(const char *) { return 1; }

@@ -141,6 +141,11 @@ class ButtonInjector {
   /// known_setpoint_. Use for auto-refresh keepalive.
   /// A single Temp button only needs the first press: it reveals without changing.
   void refresh();
+  /// Single Temp button: press it once to make the setpoint flash, if nothing at all
+  /// speaks against it. Returns false, without logging, if this is not the moment.
+  bool reveal_setpoint();
+  /// A temperature change is waiting or running.
+  bool changing_temperature() const;
 
   /// Drive the state machine. Call every loop() iteration.
   void loop();

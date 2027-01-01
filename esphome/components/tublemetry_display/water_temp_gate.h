@@ -65,6 +65,9 @@ class WaterTempGate {
   /// True while a number on the display may be a startup code.
   bool maybe_startup_code() const { return this->starting_ && !this->codes_over_; }
 
+  /// False until the first water temperature after a start.
+  bool ready() const { return !this->starting_; }
+
   /// The last water temperature published, or NAN.
   float published() const { return this->published_; }
 

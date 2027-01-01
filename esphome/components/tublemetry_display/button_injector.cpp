@@ -265,6 +265,24 @@ void ButtonInjector::refresh() {
   this->transition_to_(InjectorPhase::REFRESHING);
 }
 
+bool ButtonInjector::reveal_setpoint() {
+  const bool after_aux = this->last_aux_press_ms_ != 0 && millis() - this->last_aux_press_ms_ < PANEL_QUIET_MS;
+  bool waiting = this->temperature_waiting();
+  for (const WaitingPress &press : this->waiting_presses_) waiting |= press.waiting;
+  if (!this->single_temp_() || this->fault_ != nullptr || this->is_busy() || waiting || after_aux ||
+      this->starting_up_() || !this->panel_quiet_()) {
+    return false;
+  }
+  this->refresh();
+  return true;
+}
+
+bool ButtonInjector::changing_temperature() const {
+  return this->temperature_waiting() ||
+         (this->is_busy() && this->phase_ != InjectorPhase::COOLDOWN && this->phase_ != InjectorPhase::TEST_PRESS &&
+          this->phase_ != InjectorPhase::REFRESHING && this->phase_ != InjectorPhase::BUTTON_PRESS);
+}
+
 // --- start_adjusting_ helper ---
 
 void ButtonInjector::start_adjusting_(float from_setpoint) {

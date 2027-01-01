@@ -123,28 +123,76 @@ void TublemetryDisplay::setup() {
 
 void TublemetryDisplay::restore_setpoint_() {
   if (this->setpoint_number_ == nullptr || std::isnan(this->power_on_setpoint_)) return;
-  this->setpoint_pref_ = global_preferences->make_preference<float>(fnv1_hash("tublemetry_setpoint"));
+  // Not the key that versions up to 0.4.2 used: they also saved a mere guess
+  this->setpoint_pref_ = global_preferences->make_preference<float>(fnv1_hash("tublemetry_setpoint_2"));
 
-  // The spa powers the ESP32, so a power-up means that the spa lost power too, and
-  // forgot its setpoint. It keeps it through any other restart (update, Wi-Fi, crash).
-  const esp_reset_reason_t reason = esp_reset_reason();
-  float value = this->power_on_setpoint_;
-  float saved;
-  if (reason != ESP_RST_POWERON && this->setpoint_pref_.load(&saved) &&
-      saved >= ButtonInjector::TEMP_FLOOR && saved <= ButtonInjector::TEMP_CEILING) {
-    value = saved;
-    this->saved_setpoint_ = saved;
+  float value;
+  if (this->setpoint_pref_.load(&value) && value >= ButtonInjector::TEMP_FLOOR &&
+      value <= ButtonInjector::TEMP_CEILING) {
+    this->saved_setpoint_ = value;
+  } else {
+    value = this->power_on_setpoint_;
+    this->setpoint_is_guess_ = true;
   }
-  ESP_LOGI(TAG, "Setpoint number starts at %.0fF (reset reason %d)", value, (int) reason);
+  ESP_LOGI(TAG, "Setpoint number starts at %.0fF, %s (reset reason %d)", value,
+           this->setpoint_is_guess_ ? "nothing was saved" : "the last one it had", (int) esp_reset_reason());
   this->setpoint_number_->publish_state(value);
 }
 
 void TublemetryDisplay::save_setpoint_() {
   if (this->setpoint_number_ == nullptr || std::isnan(this->power_on_setpoint_)) return;
   const float value = this->setpoint_number_->state;
-  if (std::isnan(value) || value == this->saved_setpoint_) return;
-  this->saved_setpoint_ = value;
-  this->setpoint_pref_.save(&value);  // ESPHome batches the flash writes
+  if (this->setpoint_is_guess_) {
+    if (value == this->power_on_setpoint_ && value != this->detected_setpoint_) return;
+    this->setpoint_is_guess_ = false;
+  }
+  if (std::isnan(value) || value == this->saved_setpoint_) {
+    this->unsaved_setpoint_ = NAN;
+    return;
+  }
+  if (value != this->unsaved_setpoint_) {
+    this->unsaved_setpoint_ = value;
+    this->unsaved_ms_ = millis();
+  } else if (millis() - this->unsaved_ms_ >= SAVE_AFTER_MS) {
+    this->saved_setpoint_ = value;
+    this->setpoint_pref_.save(&value);
+    global_preferences->sync();  // at once: the next thing to happen may be a power cut
+  }
+}
+
+// --- Setpoint after a restart ---
+
+void TublemetryDisplay::note_spa_starting_() {
+  if (!this->setpoint_check_.note_spa_starting(millis())) return;
+  ESP_LOGI(TAG, "The spa is starting up: will look at its setpoint once it is running");
+  if (!std::isnan(this->detected_setpoint_)) {  // it may have forgotten it
+    this->detected_setpoint_ = NAN;
+    if (this->detected_setpoint_sensor_ != nullptr) this->detected_setpoint_sensor_->publish_state(NAN);
+  }
+}
+
+void TublemetryDisplay::check_setpoint_(bool normal_display) {
+  if (this->injector_ == nullptr || this->setpoint_number_ == nullptr || !this->follow_panel_) return;
+  if (this->injector_->changing_temperature()) this->setpoint_check_.note_command();
+  if (!normal_display || !this->water_temp_gate_.ready()) return;
+
+  const float remembered = this->setpoint_is_guess_ ? NAN : this->setpoint_number_->state;
+  switch (this->setpoint_check_.poll(millis(), remembered, this->power_on_setpoint_)) {
+    case SetpointCheck::Action::NONE:
+      break;
+    case SetpointCheck::Action::REVEAL:
+      if (this->injector_->reveal_setpoint()) {
+        ESP_LOGI(TAG, "Pressing Temp once to see the setpoint, which is not known since the restart");
+        this->setpoint_check_.revealed(millis());
+      }
+      break;
+    case SetpointCheck::Action::RESTORE:
+      ESP_LOGI(TAG, "The spa restarted and is now set to %.0fF: setting it back to %.0fF", this->detected_setpoint_,
+               remembered);
+      this->injector_->set_last_confirmed_setpoint(this->detected_setpoint_);  // shown if this fails
+      this->injector_->request_temperature(remembered);
+      break;
+  }
 }
 
 void TublemetryDisplay::loop() {
@@ -386,8 +434,11 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
     if (this->injector_ != nullptr) {
       this->injector_->note_priming();
     }
+    this->note_spa_starting_();
   } else if (stripped == "--" || stripped == "---") {
     state = "startup";
+    // Later on, dashes may only mean that the water temperature is not known
+    if (!this->water_temp_gate_.ready() && !this->setpoint_check_.spa_started()) this->note_spa_starting_();
   } else if (stripped.empty()) {
     state = "blank";
     this->in_set_mode_ = true;
@@ -399,6 +450,7 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
 
     // Confirmation blank: if we accumulated a candidate, publish detected setpoint
     if (!std::isnan(this->set_temp_potential_)) {
+      this->setpoint_check_.note_flash(this->set_temp_potential_);
       this->setpoint_follower_.feed_flash(this->set_temp_potential_, this->water_temp_gate_.published(), millis());
       if (std::isnan(this->detected_setpoint_) || this->set_temp_potential_ != this->detected_setpoint_) {
         this->detected_setpoint_ = this->set_temp_potential_;
@@ -431,8 +483,13 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
     if (!stripped.empty()) this->setpoint_follower_.feed_code(millis());
   }
 
+  if (state != "temperature" && state != "economy" && state != "sleep" && state != "standby") {
+    this->setpoint_check_.note_disturbance(millis());
+  }
+  this->check_setpoint_(is_numeric);
+
   float followed;
-  if (this->follow_panel_ && this->setpoint_number_ != nullptr &&
+  if (this->follow_panel_ && !this->setpoint_check_.undecided() && this->setpoint_number_ != nullptr &&
       this->setpoint_follower_.take(this->injector_ != nullptr && (this->injector_->is_busy() ||
                                                                  this->injector_->temperature_waiting()),
                                     this->setpoint_number_->state, &followed)) {

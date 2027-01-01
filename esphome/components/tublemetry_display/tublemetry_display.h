@@ -9,6 +9,7 @@
 #include "button_injector.h"
 #include "fault_codes.h"
 #include "panel_switch.h"
+#include "setpoint_check.h"
 #include "setpoint_follower.h"
 #include "esphome/core/preferences.h"
 #include "water_temp_gate.h"
@@ -21,7 +22,7 @@ namespace esphome {
 namespace tublemetry_display {
 
 // Component version — update on each meaningful firmware change
-static const char *const TUBLEMETRY_VERSION = "0.4.2-single-temp";
+static const char *const TUBLEMETRY_VERSION = "0.4.3-single-temp";
 
 // Frame constants (SegEntry and the 7-segment table live in frame_decode.h)
 static const uint8_t BITS_PER_FRAME = 24;
@@ -64,9 +65,9 @@ class TublemetryDisplay : public Component {
   void set_setpoint_number(number::Number *n) { this->setpoint_number_ = n; }
   /// Copy setpoint changes made at the panel to the setpoint number.
   void set_follow_panel(bool follow) { this->follow_panel_ = follow; }
-  /// Give the setpoint number a value at startup, before the panel has shown one:
-  /// this one after a power-up, else the last one it had. For display only, the
-  /// injector never relies on it.
+  /// Give the setpoint number a value at startup, before the panel has shown one: the
+  /// last one it had, or this one if none was saved. Also what the spa falls back to if
+  /// it forgets its setpoint. The injector never relies on either.
   void set_power_on_setpoint(float setpoint) { this->power_on_setpoint_ = setpoint; }
   /// The fault code on the display and what it means, or "No fault".
   void set_fault_sensor(text_sensor::TextSensor *s) { this->fault_sensor_ = s; }
@@ -160,6 +161,15 @@ class TublemetryDisplay : public Component {
   void save_setpoint_();
   float power_on_setpoint_{NAN};
   float saved_setpoint_{NAN};
+  float unsaved_setpoint_{NAN};  // not saved yet, in case it is still changing
+  uint32_t unsaved_ms_{0};
+  bool setpoint_is_guess_{false};  // setpoint_number_ still shows power_on_setpoint_
+  static constexpr uint32_t SAVE_AFTER_MS = 3000;
+
+  // Looks at the setpoint once after a restart (follow_panel, single Temp button)
+  void check_setpoint_(bool normal_display);
+  void note_spa_starting_();
+  SetpointCheck setpoint_check_;
   ESPPreferenceObject setpoint_pref_;
 
   // Binary sensor pointers (optional — nullptr if not configured)

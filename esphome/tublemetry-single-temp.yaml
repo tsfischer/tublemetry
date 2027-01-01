@@ -157,7 +157,7 @@ number:
       name: "Hot Tub Setpoint"
       mode: BOX
       follow_panel: true  # also show changes made at the panel
-      power_on_setpoint: 100  # what this spa resets to when it loses power
+      power_on_setpoint: 100  # shown until a setpoint has been saved
 
 # --- Text Sensors ---
 text_sensor:

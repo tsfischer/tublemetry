@@ -29,11 +29,12 @@ CONFIG_SCHEMA = cv.Schema(
             icon="mdi:thermometer",
         ).extend(
             {
-                # Also show setpoint changes made at the panel. Off: the number is
+                # Also show setpoint changes made at the panel, and look at the panel once
+                # after a restart (single Temp button). Off: the number is
                 # the last value commanded from HA (ha/drift_detection.yaml needs that).
                 cv.Optional(CONF_FOLLOW_PANEL, default=False): cv.boolean,
-                # What the spa resets to when it loses power. Shown after a power-up;
-                # other restarts show the last value. Left out: unknown until set.
+                # Show the last value after a restart, or this one if none was saved. Use
+                # what the spa falls back to if it forgets. Left out: unknown until set.
                 cv.Optional(CONF_POWER_ON_SETPOINT): cv.int_range(min=80, max=104),
             }
         ),

@@ -1,5 +1,5 @@
-"""power_on_setpoint: what the Setpoint number shows after a restart, before the panel
-has flashed a setpoint. Run against the real firmware source."""
+"""power_on_setpoint and the saved value: what the Setpoint number shows after a restart,
+before the panel has flashed a setpoint. Run against the real firmware source."""
 
 from __future__ import annotations
 
@@ -17,15 +17,17 @@ def test_left_out_it_stays_unknown(play):
     assert math.isnan(r["number"]) and r["writes"] == 0
 
 
-def test_power_up_shows_what_the_spa_resets_to(play):
-    r = play(ON + "flash 97; panel 100 95; run 5000; report")[-1]
+def test_it_is_shown_when_nothing_was_saved(play):
+    r = play(ON + "panel 100 95; run 5000; report")[-1]
     assert r["number"] == 100
     assert math.isnan(r["detected"])  # still says what the panel really showed
     assert r["presses"] == 0
 
 
-def test_other_restarts_keep_the_last_value(play):
-    r = play(ON + "panel 100 95; set next_dir -1; run 5000; cmd 97; wait; run 9000; reset_reason 3; reboot; run 5000; report")[-1]
+@pytest.mark.parametrize("reason", [1, 3])  # power-up, software restart
+def test_the_last_value_is_kept(play, reason):
+    """The VS500Z was still at 80F after a 20 s power cut on 2027-01-01."""
+    r = play(ON + f"panel 100 95; set next_dir -1; run 5000; cmd 97; wait; run 9000; reset_reason {reason}; reboot; run 5000; report")[-1]
     assert (r["panel"], r["number"]) == (97, 97)
 
 
@@ -53,5 +55,6 @@ def test_the_panel_corrects_it(play):
 
 
 def test_saved_only_when_it_changes(play):
-    a, b = play(ON + "panel 100 95; run 5000; report; run 600000; report")
-    assert (a["writes"], b["writes"]) == (1, 1)
+    """The startup value is a guess, so it is not saved until the panel has shown it."""
+    a, b, c = play(ON + "panel 100 95; run 5000; report; run 60000; report; run 600000; report")
+    assert (a["writes"], b["writes"], c["writes"]) == (0, 1, 1)

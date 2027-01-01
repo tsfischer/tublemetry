@@ -187,7 +187,9 @@ The approach follows the [temperature controller in Balboa-GS5xx][gs5-tc] (MIT).
   seconds, and 100F to 88F took 10.
 - Presses half a second apart were all counted, up to 23 in a row.
 - Setting exactly 80F and exactly 104F worked.
-- Cycling the spa's power resets the setpoint to 100F, whatever it was before.
+- The spa kept its setpoint (80F) through a power cut of about 20 seconds. Not tested with
+  a longer one. An earlier note here said that it resets to 100F. That was wrong: it was
+  already at 100F before that power cut.
 
 **Still to confirm on a real spa:**
 
@@ -218,37 +220,56 @@ number:
 
 `tublemetry-single-temp.yaml` turns this on. It works with either layout.
 
-- It only copies the number. It never presses a button.
+- It copies the number. With a single Temp button it also presses Temp once after a
+  restart, see [below](#the-setpoint-after-a-restart).
 - It doesn't change the number during the firmware's own temperature changes. If one of
   those fails, the number ends up at what the panel last showed.
 - After the ESP32 restarts, the number is unknown until the setpoint next flashes, unless
-  you set a [startup value](#the-setpoint-number-after-a-restart).
+  you set a [startup value](#the-setpoint-after-a-restart).
 - A flashing number that could be the water temperature must appear twice before it is
   copied.
 - **Leave it off if you use `ha/drift_detection.yaml`.** That alert compares the two
   values, so it would never fire.
 
-### The Setpoint number after a restart
+### The setpoint after a restart
 
 The panel only shows the setpoint while it flashes, so after a restart the firmware
-doesn't know it. To give **Hot Tub Setpoint** a value straight away:
+hasn't seen it. To give **Hot Tub Setpoint** a value straight away:
 
 ```yaml
     setpoint:
       name: "Hot Tub Setpoint"
+      follow_panel: true
       power_on_setpoint: 100
 ```
 
-- **After a power-up** it shows this value. Use what your spa resets to when it loses
-  power: 100F on the VS500Z measured here.
-- **After any other restart**, such as a firmware update, it shows the last value it had,
-  because the spa kept its setpoint.
-- It is only what the number shows. The firmware still checks the panel before changing
-  anything, and **Hot Tub Detected Setpoint** stays unknown until the panel flashes.
-- This assumes the spa powers the ESP32. On USB, a power-up of the ESP32 alone shows this
-  value even if the spa is set to something else.
+- It shows **the last value it had**, which is saved on the ESP32 a few seconds after every
+  change. If nothing has been saved yet, it shows `power_on_setpoint`.
+- `power_on_setpoint` should also be what your spa falls back to if it ever forgets its
+  setpoint.
+- The firmware still checks the panel before changing anything.
 
 `tublemetry-single-temp.yaml` sets it to 100. Left out, the number stays unknown.
+
+**With a single Temp button and `follow_panel`, the firmware then looks once.** After 30
+seconds of the normal display, if the setpoint still hasn't been seen, it presses Temp one
+time. The first press only makes the setpoint flash. **Hot Tub Detected Setpoint** is
+unknown until then. If the two numbers differ:
+
+| What restarted | How it can tell | Which number wins |
+|----------------|-----------------|-------------------|
+| Only the ESP32 | No `Pr` on the panel | The panel's. The spa kept running, so someone may have changed it |
+| The spa too | The panel showed `Pr`, or `--` right after the ESP32 started | The saved one. The spa is set back to it |
+| The spa too, and someone then changed the setpoint at the panel | More than one setpoint flashed, or one that isn't `power_on_setpoint` | The panel's |
+
+- It never presses during startup, `Pr`, a fault, or a temperature change, or within 3
+  seconds of Light or Jets. Setting a temperature makes the check unnecessary.
+- It presses only once, even if the setpoint can't be read.
+- **If the setpoint was changed at the panel while the ESP32 was disconnected,** the saved
+  number is older than the panel's. Connecting it with the spa's power off looks like a
+  spa restart, so the old number would be put back.
+- If someone at the panel presses Light or Jets within a few seconds of that one press, the
+  spa could change its heating mode or open filter programming.
 
 ## What the display shows at power-up
 
