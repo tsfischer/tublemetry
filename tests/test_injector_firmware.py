@@ -76,7 +76,7 @@ def harness(tmp_path_factory) -> Path:
 def parse(line: str) -> dict:
     row = dict(field.split("=", 1) for field in line.split())
     for key, value in row.items():
-        if key not in ("result", "phases"):
+        if key not in ("result", "phases", "state"):
             row[key] = float(value)
     return row
 

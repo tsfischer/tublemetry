@@ -63,11 +63,8 @@ FRAME_EC = digits_to_frame(0x00, 0x4F, 0x0D, 4)
 # Blank frame: all zeros
 FRAME_BLANK = digits_to_frame(0x00, 0x00, 0x00, 0)
 
-# OH display: digit1=0x7E("0")?  No -- "OH" is 2 chars with leading blank
-# From captures: " OH" would be blank + O + H
-# But OH.csv shows 0x37="H" confirmed. "O" isn't in our table as uppercase.
-# The display likely shows "OH " or similar -- let's use what we know:
-# Actually from display_state.py, "OH" is recognized. Let's test with known bytes.
+# The overheat display is blank + O + H. O lights the same segments as 0, so it decodes
+# as " 0H". See test_display_codes.py for OH and ICE from segments to display state.
 
 # 104F: "1"=0x30, "0"=0x7E, "4"=0x33
 FRAME_104F = digits_to_frame(0x30, 0x7E, 0x33, 0)

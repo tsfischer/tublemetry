@@ -371,9 +371,11 @@ void TublemetryDisplay::classify_display_state_(const std::string &display_str) 
     if (this->water_temp_gate_.maybe_startup_code() && this->injector_ != nullptr) {
       this->injector_->note_startup_number();
     }
-  } else if (stripped == "OH") {
+  } else if (stripped == "0H") {
+    // OH: O and 0 light the same segments, and so do I and 1, so both decode as digits.
     state = "OH";
-  } else if (stripped == "ICE") {
+  } else if (stripped == "1CE" || stripped == "1C" || stripped == "1cE" || stripped == "1c") {
+    // Balboa's 500Z guide draws IC with a large C. Nobody has captured it, so accept both.
     state = "ICE";
   } else if (stripped == "Ec") {
     state = "economy";

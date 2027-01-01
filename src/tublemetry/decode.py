@@ -34,7 +34,7 @@ VS300FL4 difference from GS510SZ: "9" = 0x73 (no bottom segment), not 0x7B.
 #   8: a,b,c,d,e,f,g   = 0x7F
 #   9: a,b,c,f,g       = 0x73  (NOT 0x7B -- no bottom segment)
 
-# All entries confirmed via VS300FL4 ladder capture 2026-03-20
+# Confirmed via VS300FL4 ladder capture 2026-03-20, except the last row (VS500Z 2026-12-31)
 _CONFIRMED_KEYS = frozenset([
     0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x73,
     0x00, 0x37, 0x0E, 0x4F, 0x0D, 0x0F,
@@ -61,11 +61,13 @@ SEVEN_SEG_TABLE: dict[int, str] = {
     0x4F: "E",  # a,d,e,f,g
     0x0D: "c",  # d,e,g (lowercase c)
     0x0F: "t",  # d,e,f,g (lowercase t)
-    # Unverified (GS510SZ reference, not yet seen on VS300FL4)
+    # Confirmed at power-up on a VS500Z (2026-12-31)
     0x67: "P",  # a,b,e,f,g
-    0x01: "-",  # g only
-    0x03: "-",  # g,f -- alternate dash encoding
     0x05: "r",  # e,g
+    0x01: "-",  # g only
+    # Unverified (not yet seen on a display)
+    0x03: "-",  # g,f -- alternate dash encoding
+    0x4E: "C",  # a,d,e,f -- for the ICE freeze display
     0x1D: "o",  # c,d,e,g (lowercase o)
 }
 

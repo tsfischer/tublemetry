@@ -25,8 +25,15 @@ _TEMP_MAX = 120
 
 # Known non-temperature display patterns
 _KNOWN_STATES: dict[str, str] = {
+    # O and 0 light the same segments, and so do I and 1, so the decoder returns digits
     "OH": "OH",
+    "0H": "OH",
     "ICE": "ICE",
+    "1CE": "ICE",
+    "IC": "ICE",  # the name in Balboa's guides
+    "1C": "ICE",
+    "1cE": "ICE",  # in case the panel uses a small c
+    "1c": "ICE",
     "--": "startup",
     "---": "startup",
 }

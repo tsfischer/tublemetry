@@ -20,7 +20,7 @@ namespace esphome {
 namespace tublemetry_display {
 
 // Component version — update on each meaningful firmware change
-static const char *const TUBLEMETRY_VERSION = "0.4.0-single-temp";
+static const char *const TUBLEMETRY_VERSION = "0.4.1-single-temp";
 
 // Frame constants (SegEntry and the 7-segment table live in frame_decode.h)
 static const uint8_t BITS_PER_FRAME = 24;

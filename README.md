@@ -103,8 +103,8 @@ Confirmed via logic analyzer ladder capture (temperatures 86-105F + mode display
 
 | Value | Character | Segments | Notes |
 |-------|-----------|----------|-------|
-| 0x7E | 0 | a,b,c,d,e,f | |
-| 0x30 | 1 | b,c | |
+| 0x7E | 0/O | a,b,c,d,e,f | Same glyph: OH decodes as `0H` |
+| 0x30 | 1/I | b,c | Same glyph: ICE decodes as `1CE` |
 | 0x6D | 2 | a,b,d,e,g | |
 | 0x79 | 3 | a,b,c,d,g | |
 | 0x33 | 4 | b,c,f,g | |
@@ -119,6 +119,10 @@ Confirmed via logic analyzer ladder capture (temperatures 86-105F + mode display
 | 0x0D | c | d,e,g | Ec (economy mode) |
 | 0x0E | L | d,e,f | SL (sleep mode) |
 | 0x0F | t | d,e,f,g | St (standard mode; the firmware reports it as `standby`) |
+| 0x67 | P | a,b,e,f,g | Pr (priming, at power-up) |
+| 0x05 | r | e,g | Pr (priming, at power-up) |
+| 0x01 | - | g | `--` (water temperature not known yet) |
+| 0x4E | C | a,d,e,f | ICE (freeze protection). Not seen on a display yet |
 
 Segment mapping: `bit6=a, bit5=b, bit4=c, bit3=d, bit2=e, bit1=f, bit0=g`
 

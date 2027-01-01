@@ -199,7 +199,10 @@ struct Panel {
     snprintf(buf, sizeof(buf), "%3d", value);
     return buf;
   }
+  uint32_t raw{0};  // digit segments sent as they are, instead of text()
+
   uint32_t frame() const {
+    if (raw != 0) return raw | shown_status;
     const std::string s = text();
     uint32_t seg[3];
     for (int i = 0; i < 3; i++) {
@@ -219,7 +222,7 @@ struct Panel {
 struct Firmware {
   InternalGPIOPin up, down, temp, light, jets, clock_pin, data_pin;
   TublemetrySetpoint number;
-  text_sensor::TextSensor phase, result;
+  text_sensor::TextSensor phase, result, state;
   sensor::Sensor detected, water;
   ButtonInjector injector;
   TublemetryDisplay display;
@@ -262,6 +265,7 @@ struct Firmware {
     display.set_light_switch(&light_switch);
     display.set_circulation_switch(&circulation);
     display.set_detected_setpoint_sensor(&detected);
+    display.set_display_state_sensor(&state);
     display.set_setpoint_number(&number);
     display.set_follow_panel(g_follow);
     display.set_power_on_setpoint(g_power_on);
@@ -335,7 +339,7 @@ struct Sim {
 static void report(Sim &s, uint32_t ms) {
   std::ostringstream p;
   for (size_t i = 0; i < s.phases.size(); i++) p << (i ? "," : "") << s.phases[i];
-  std::cout << "result=" << s.fw->result.state << " panel=" << s.panel.setpoint << " number=" << s.fw->number.state
+  std::cout << "state=" << s.fw->state.state << " result=" << s.fw->result.state << " panel=" << s.panel.setpoint << " number=" << s.fw->number.state
             << " detected=" << s.fw->detected.state << " water=" << s.fw->water.state << " presses=" << s.panel.presses
             << " lowest=" << s.panel.lowest << " highest=" << s.panel.highest << " blanks=" << s.blanks
             << " lights=" << s.panel.lights << " jets=" << s.panel.jets << " mode_changes=" << s.panel.mode_changes
@@ -416,6 +420,10 @@ static int run_script() {
       std::string what;
       in >> what;
       s->panel.fixed = what == "water" ? "" : what;
+    } else if (op == "segments") {  // three digits in hex, as they arrive on the wire
+      uint32_t a, b, c;
+      in >> std::hex >> a >> b >> c;
+      s->panel.raw = (a << 17) | (b << 10) | (c << 3);
     } else if (op == "wait") {
       waited = s->wait();
     } else if (op == "press") {
